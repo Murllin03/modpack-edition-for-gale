@@ -42,6 +42,17 @@ jobs:
         with:
           toolchain: stable
 
+      # The "What's new" notes release.ps1 commits, then the usual description
+      - name: Read release notes
+        id: notes
+        shell: pwsh
+        run: |
+          $intro = 'Unofficial edition of Gale made for modpack players: **updating a modpack updates all of the mods in it** to the versions the pack lists, Resync with modpack undoes mods you changed by accident, packs can mark mods optional, and a warning before launch catches an outdated pack. Installs next to official Gale as its own app and offers to copy your Gale profiles on first launch. Download `Gale-Modpack-Edition-Setup.exe` below and run it (if SmartScreen warns: More info → Run anyway). Existing installs update in the app. See the README for details.'
+          $file = '.github/release-notes.md'
+          $notes = if (Test-Path $file) { (Get-Content $file -Raw).Trim() } else { '' }
+          $body = if ($notes) { "## What's new`n`n$notes`n`n---`n`n$intro" } else { $intro }
+          "body<<NOTES_EOF`n$body`nNOTES_EOF" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Build and publish release
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         id: tauri
@@ -52,7 +63,7 @@ jobs:
         with:
           tagName: __VERSION__
           releaseName: 'Gale: Modpack Edition __VERSION__'
-          releaseBody: 'Unofficial edition of Gale made for modpack players: **updating a modpack updates all of the mods in it** to the versions the pack lists, Resync with modpack undoes mods you changed by accident, packs can mark mods optional, and a warning before launch catches an outdated pack. Installs next to official Gale as its own app and offers to copy your Gale profiles on first launch. Download `Gale-Modpack-Edition-Setup.exe` below and run it (if SmartScreen warns: More info → Run anyway). Existing installs update in the app. See the README for details.'
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true

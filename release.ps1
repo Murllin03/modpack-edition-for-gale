@@ -9,6 +9,14 @@
 #                               # nothing is committed, tagged or pushed
 #   .\release.ps1 -Auto         # publish only if there is a newer Gale release
 #                               # (used by the sync-upstream workflow, every 4 hours)
+#   .\release.ps1 -Notes notes.md   # use this file as the "What's new" notes
+#
+# Release notes: publishing opens .github/release-notes.md in Notepad, filled in
+# with the commits since the last release, to edit into a short "What's new"
+# list for the release page. Save and close Notepad to go on; leave it empty
+# for no notes. The file is committed with the release, and the Publish
+# workflow puts it at the top of the release page. -Auto writes its own
+# ("Moved onto Gale X"), and -Notes skips Notepad.
 #
 # Publishing pushes the "modpack-edition" branch and a version tag to the fork
 # (remote "origin"); GitHub Actions then builds the installer, signs the
@@ -22,7 +30,8 @@ param(
     [string]$Tag,
     [switch]$Check,
     [switch]$LocalOnly,
-    [switch]$Auto
+    [switch]$Auto,
+    [string]$Notes
 )
 
 # 'Continue', not 'Stop': Windows PowerShell treats git's harmless stderr
@@ -103,6 +112,48 @@ if ($Tag -ne $base) {
 }
 
 Set-AppVersion $new
+
+# Release notes: the "What's new" list at the top of the release page
+$notesFile = Join-Path $PSScriptRoot '.github\release-notes.md'
+if (-not $LocalOnly) {
+    if ($Notes) {
+        if (-not (Test-Path $Notes)) { throw "Notes file not found: $Notes" }
+        $text = [IO.File]::ReadAllText((Resolve-Path $Notes))
+    } elseif ($Auto) {
+        $text = "- Moved onto official Gale ${Tag}: see its release notes at https://github.com/Kesomannen/gale/releases/tag/$Tag"
+    } else {
+        if ([Console]::IsInputRedirected) {
+            git checkout -- $conf
+            throw 'Pass the release notes with -Notes <file> (there is no one here to edit them in Notepad).'
+        }
+        # since the last release of this edition, or the Gale release if none
+        $since = if (git tag --list $version) { $version } else { $base }
+        $commits = git log --reverse --format='- %s' "$since..HEAD" |
+            Where-Object { $_ -notmatch '^- Release ' }
+        $template = @(
+            "<!-- What's new in $new, for the release page. Edit the commits below into a"
+            '     short list for players and pack authors, then save and close Notepad.'
+            '     Leave nothing (or only this comment) for no notes. -->'
+            ''
+        ) + $commits
+        [IO.File]::WriteAllText($notesFile, ($template -join "`r`n") + "`r`n")
+        "Opening the release notes in Notepad; save and close it to go on ..."
+        Start-Process notepad.exe -ArgumentList "`"$notesFile`"" -Wait
+        $text = [IO.File]::ReadAllText($notesFile)
+    }
+
+    # drop comments and blank edges
+    $text = ([regex]::Replace($text, '(?s)<!--.*?-->', '')).Trim()
+    if (-not $text -and -not $Auto) {
+        $answer = Read-Host 'No release notes. Publish without them? (y/n)'
+        if ($answer -ne 'y') {
+            git checkout -- $conf
+            throw 'Cancelled: nothing was committed.'
+        }
+    }
+    [IO.File]::WriteAllText($notesFile, $(if ($text) { "$text`n" } else { '' }))
+    git add -- $notesFile
+}
 
 if ($LocalOnly) {
     $env:TAURI_SIGNING_PRIVATE_KEY = [IO.File]::ReadAllText("$env:USERPROFILE\.tauri\gale-modpack-edition.key")
