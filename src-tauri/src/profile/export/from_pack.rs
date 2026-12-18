@@ -144,6 +144,24 @@ fn read_pack(profile_dir: &Path, pack: BorrowedMod<'_>) -> eyre::Result<Installe
         }
     }
 
+    // a Discord invite elsewhere in the pack, if the manifest doesn't name one
+    if server.discord.is_empty() {
+        let other_text: Vec<String> = root_files
+            .iter()
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("txt"))
+            })
+            .map(|path| read_text(path))
+            .collect();
+
+        server.discord = [&manifest.website_url, &readme, &manifest.description]
+            .into_iter()
+            .chain(other_text.iter())
+            .find_map(|text| discord_invite(text))
+            .unwrap_or_default();
+    }
+
     let version = ident.version().to_owned();
 
     Ok(InstalledPack {
@@ -203,6 +221,25 @@ fn server_manager_settings(config: &str) -> (Option<String>, Option<String>) {
     }
 
     (address, name)
+}
+
+/// The first Discord invite link in `text`, as `https://discord.gg/<code>`.
+fn discord_invite(text: &str) -> Option<String> {
+    const MARKERS: &[&str] = &["discord.gg/", "discord.com/invite/", "discordapp.com/invite/"];
+
+    // ASCII-only lowering keeps byte offsets the same as in `text`
+    let lower = text.to_ascii_lowercase();
+    MARKERS
+        .iter()
+        .filter_map(|marker| lower.find(marker).map(|index| (index, marker.len())))
+        .min_by_key(|(index, _)| *index)
+        .and_then(|(index, len)| {
+            let code: String = text[index + len..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+                .collect();
+            (!code.is_empty()).then(|| format!("https://discord.gg/{code}"))
+        })
 }
 
 /// The installed copy of a package: a folder named `Owner-Name` holding its
@@ -319,6 +356,20 @@ mod tests {
         assert_eq!(address, None);
 
         assert_eq!(server_manager_settings("Server Address = \n"), (None, None));
+    }
+
+    #[test]
+    fn finds_discord_invites() {
+        assert_eq!(
+            discord_invite("Hop in: https://discord.gg/AbC-123 now").as_deref(),
+            Some("https://discord.gg/AbC-123")
+        );
+        assert_eq!(
+            discord_invite("see discord.com/invite/xyz)").as_deref(),
+            Some("https://discord.gg/xyz")
+        );
+        assert_eq!(discord_invite("https://discord.gg/"), None);
+        assert_eq!(discord_invite("no link here"), None);
     }
 
     #[test]
