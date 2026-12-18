@@ -193,9 +193,67 @@ fn next_version(version: &str) -> String {
     }
 }
 
+/// Where a profile's extra pack files are kept for editing: a copy, so
+/// edits don't change the installed pack (and a pack update doesn't undo them).
+pub fn files_dir(data_dir: &Path, profile_id: i64) -> PathBuf {
+    data_dir.join("modpack-files").join(profile_id.to_string())
+}
+
+/// Copies files into `dir` (see [`files_dir`]) and returns the copies' paths.
+/// Files already there are kept as they are. A file the export writes itself
+/// (manifest.json, README.md...) is refused.
+pub fn stage_files(paths: &[PathBuf], dir: &Path) -> eyre::Result<Vec<PathBuf>> {
+    fs::create_dir_all(dir)?;
+
+    let mut staged = Vec::with_capacity(paths.len());
+    for path in paths {
+        let name = path
+            .file_name()
+            .ok_or_else(|| eyre::eyre!("not a file: {}", path.display()))?;
+        let lower = name.to_string_lossy().to_lowercase();
+        eyre::ensure!(
+            !GENERATED.contains(&lower.as_str()),
+            "{} is written from the page's own fields, so it can't be added as an extra file",
+            name.to_string_lossy()
+        );
+
+        let target = dir.join(name);
+        if path.parent() != Some(dir) {
+            fs::copy(path, &target)
+                .map_err(|err| eyre::eyre!("failed to copy {}: {err}", path.display()))?;
+        }
+        staged.push(target);
+    }
+
+    Ok(staged)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stages_copies_and_refuses_generated_names() {
+        let source = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let dir = files_dir(data.path(), 3);
+
+        let file = source.path().join("required.yml");
+        fs::write(&file, "a: 1").unwrap();
+
+        let staged = stage_files(&[file.clone()], &dir).unwrap();
+        assert_eq!(staged, [dir.join("required.yml")]);
+        assert_eq!(fs::read_to_string(&staged[0]).unwrap(), "a: 1");
+
+        // an edited copy is kept when staged again
+        fs::write(&staged[0], "a: 2").unwrap();
+        stage_files(&staged, &dir).unwrap();
+        assert_eq!(fs::read_to_string(&staged[0]).unwrap(), "a: 2");
+
+        let readme = source.path().join("README.md");
+        fs::write(&readme, "x").unwrap();
+        assert!(stage_files(&[readme], &dir).is_err());
+    }
 
     #[test]
     fn bumps_patch() {

@@ -129,6 +129,24 @@ pub fn get_installed_packs(app: AppHandle) -> Result<Vec<InstalledPack>> {
     Ok(manager.active_profile().installed_packs(&thunderstore))
 }
 
+/// Modpack Edition: copies files into the active profile's folder of extra
+/// pack files (see [`super::from_pack::files_dir`]) and returns the copies.
+#[command]
+pub fn stage_pack_files(paths: Vec<PathBuf>, app: AppHandle) -> Result<Vec<PathBuf>> {
+    let data_dir = app.lock_prefs().data_dir.to_path_buf();
+    let profile_id = app.lock_manager().active_profile().id;
+    let dir = super::from_pack::files_dir(&data_dir, profile_id);
+
+    Ok(super::from_pack::stage_files(&paths, &dir)?)
+}
+
+/// Modpack Edition: opens an extra pack file in its default app, to edit it.
+#[command]
+pub fn open_pack_file(path: PathBuf) -> Result<()> {
+    open::that_detached(&path).fs_context("opening file", &path)?;
+    Ok(())
+}
+
 #[command]
 pub fn set_pack_args(args: ModpackArgs, app: AppHandle) -> Result<()> {
     let mut manager = app.lock_manager();

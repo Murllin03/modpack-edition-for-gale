@@ -89,7 +89,7 @@
 		saveArgs();
 	}
 
-	function fillFrom(pack: InstalledPack) {
+	async function fillFrom(pack: InstalledPack) {
 		name = pack.name;
 		author = pack.author;
 		if (pack.description) description = pack.description;
@@ -105,7 +105,22 @@
 		allowedClientMods = toLines(pack.server.allowedClientMods);
 		blockedClientMods = toLines(pack.server.blockedClientMods);
 		addToAllowed(disabledMods);
-		rootFiles = [...pack.rootFiles];
+		// copies, so edits don't change the installed pack
+		rootFiles = await api.profile.export.stagePackFiles(pack.rootFiles);
+		saveArgs();
+	}
+
+	// adds files, replacing any listed file with the same name
+	async function addRootFiles() {
+		const picked = await open({ title: 'Add files to the pack', multiple: true });
+		if (!picked || picked.length === 0) return;
+
+		const staged = await api.profile.export.stagePackFiles(picked);
+		const names = new Set(staged.map((path) => fileName(path).toLowerCase()));
+		rootFiles = [
+			...rootFiles.filter((path) => !names.has(fileName(path).toLowerCase())),
+			...staged
+		];
 		saveArgs();
 	}
 
@@ -697,30 +712,38 @@
 			/>
 		</FormField>
 
-		{#if rootFiles.length > 0}
-			<FormField
-				label="Other files in the pack ({rootFiles.length})"
-				description="Written at the top of the zip, next to the manifest, as the installed pack had them. Remove any the new version shouldn't include."
-			>
-				<div class="mt-1 flex flex-col gap-1">
-					{#each rootFiles as file (file)}
-						<div class="text-primary-200 flex items-center gap-2 font-mono text-sm">
-							<span class="grow truncate" title={file}>{fileName(file)}</span>
-							<Button
-								color="primary"
-								icon="mdi:close"
-								onclick={() => {
-									rootFiles = rootFiles.filter((other) => other !== file);
-									saveArgs();
-								}}
-							>
-								Remove
-							</Button>
-						</div>
-					{/each}
-				</div>
-			</FormField>
-		{/if}
+		<FormField
+			label="Other files in the pack ({rootFiles.length})"
+			description="Written at the top of the zip, next to the manifest (a required.yml, say). Fill in from an installed pack brings over the files it has. Open edits the pack's own copy, so the installed pack isn't changed; save it, and the next export uses your changes."
+		>
+			<div class="mt-1 flex flex-col gap-1">
+				{#each rootFiles as file (file)}
+					<div class="text-primary-200 flex items-center gap-2 font-mono text-sm">
+						<span class="grow truncate" title={file}>{fileName(file)}</span>
+						<Button
+							color="primary"
+							icon="mdi:open-in-new"
+							onclick={() => api.profile.export.openPackFile(file)}
+						>
+							Open
+						</Button>
+						<Button
+							color="primary"
+							icon="mdi:close"
+							onclick={() => {
+								rootFiles = rootFiles.filter((other) => other !== file);
+								saveArgs();
+							}}
+						>
+							Remove
+						</Button>
+					</div>
+				{/each}
+			</div>
+			<div class="mt-1">
+				<Button color="primary" icon="mdi:file-plus" onclick={addRootFiles}>Add files</Button>
+			</div>
+		</FormField>
 
 		<div class="text-primary-700 dark:text-primary-200 mt-1 flex items-center">
 			<span class="max-w-96 grow">{m.modpack_NSFW_title()}</span>
