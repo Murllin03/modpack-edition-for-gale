@@ -591,7 +591,7 @@
 			<div
 				class="border-primary-300 dark:border-primary-600 mt-2 max-h-72 overflow-y-auto rounded-lg border"
 			>
-				{#each shownPackedMods as mod (mod.fullName)}
+				{#each shownPackedMods as mod, index (`${mod.fullName}-${index}`)}
 					<div
 						class="hover:bg-primary-100 dark:hover:bg-primary-800 flex items-center gap-2 px-3 py-1.5"
 					>
@@ -717,7 +717,7 @@
 			description="Written at the top of the zip, next to the manifest (a required.yml, say). Fill in from an installed pack brings over the files it has. Open edits the pack's own copy, so the installed pack isn't changed; save it, and the next export uses your changes."
 		>
 			<div class="mt-1 flex flex-col gap-1">
-				{#each rootFiles as file (file)}
+				{#each rootFiles as file, i (`${file}-${i}`)}
 					<div class="text-primary-200 flex items-center gap-2 font-mono text-sm">
 						<span class="grow truncate" title={file}>{fileName(file)}</span>
 						<Button

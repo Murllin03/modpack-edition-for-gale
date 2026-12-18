@@ -112,6 +112,20 @@ pub fn get_pack_args(app: AppHandle) -> Result<Option<ModpackInfo>> {
         })
         .collect::<Vec<_>>();
 
+    // the same mod can be installed twice, from Thunderstore and Hexium; the
+    // page lists each name once (enabled if either copy is)
+    let mut mods_by_name: Vec<PackModInfo> = Vec::with_capacity(mods.len());
+    for info in mods {
+        match mods_by_name
+            .iter_mut()
+            .find(|other| other.full_name.eq_ignore_ascii_case(&info.full_name))
+        {
+            Some(other) => other.enabled |= info.enabled,
+            None => mods_by_name.push(info),
+        }
+    }
+    let mods = mods_by_name;
+
     Ok(profile.modpack.clone().map(|args| ModpackInfo {
         args,
         hexium_exclusive,

@@ -187,6 +187,13 @@ impl Profile {
             .collect::<Result<Vec<_>>>()
             .context("failed to resolve modpack dependencies")?;
 
+        // a mod installed twice (from Thunderstore and Hexium) is listed once
+        let mut seen = HashSet::new();
+        let deps: Vec<_> = deps
+            .into_iter()
+            .filter(|ident| seen.insert(ident.full_name().to_lowercase()))
+            .collect();
+
         let version_number =
             semver::Version::parse(&args.version_number).context("invalid version number")?;
 

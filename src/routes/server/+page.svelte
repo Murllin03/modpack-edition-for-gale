@@ -328,7 +328,7 @@
 										Extra mods this server allows ({pack.server.allowedClientMods.length})
 									</summary>
 									<ul class="mt-1 ml-5 list-disc">
-										{#each pack.server.allowedClientMods as name (name)}
+										{#each pack.server.allowedClientMods as name, i (`${name}-${i}`)}
 											<li>
 												<span class="font-mono">{name}</span>
 												{#if installed.has(name.toLowerCase())}
