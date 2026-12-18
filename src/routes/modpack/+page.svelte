@@ -96,7 +96,7 @@
 		websiteUrl = pack.websiteUrl;
 		versionNumber = pack.nextVersion;
 		if (pack.readme) readme = pack.readme;
-		if (pack.changelog) changelog = pack.changelog;
+		if (pack.changelog) setChangelog(pack.changelog);
 		if (pack.iconPath) iconPath = pack.iconPath;
 		optionalMods = [...pack.optionalMods];
 		serverName = pack.server.name;
@@ -203,6 +203,7 @@
 		allowedClientMods = toLines(args.server?.allowedClientMods);
 		blockedClientMods = toLines(args.server?.blockedClientMods);
 		rootFiles = args.rootFiles ?? [];
+		changelogHistory = [];
 		packMods = info.mods;
 		hexiumExclusive = info.hexiumExclusive;
 		installedPacks = await api.profile.export.getInstalledPacks().catch(() => []);
@@ -222,8 +223,26 @@
 		saveArgs();
 	}
 
+	// Modpack Edition: earlier changelogs, newest last, so Generate and Fill in
+	// can be undone (they replace the text, which the text box can't undo)
+	let changelogHistory: string[] = $state([]);
+
+	function setChangelog(next: string) {
+		if (next === changelog) return;
+		changelogHistory = [...changelogHistory, changelog];
+		changelog = next;
+	}
+
+	function undoChangelog() {
+		const previous = changelogHistory.at(-1);
+		if (previous === undefined) return;
+		changelogHistory = changelogHistory.slice(0, -1);
+		changelog = previous;
+		saveArgs();
+	}
+
 	async function generateChangelog(all: boolean) {
-		changelog = await api.profile.export.generateChangelog(args(), all);
+		setChangelog(await api.profile.export.generateChangelog(args(), all));
 		saveArgs();
 	}
 
@@ -532,6 +551,11 @@
 			<Button color="primary" onclick={() => generateChangelog(true)}>
 				{m.modpack_changeLog_button_all()}
 			</Button>
+			{#if changelogHistory.length > 0}
+				<Button color="primary" icon="mdi:undo" onclick={undoChangelog}>
+					Undo{changelogHistory.length > 1 ? ` (${changelogHistory.length})` : ''}
+				</Button>
+			{/if}
 
 			<details class="mt-1">
 				<summary class="text-primary-600 dark:text-primary-300 cursor-pointer text-sm"
