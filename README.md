@@ -29,6 +29,24 @@ Both extras are plain keys in the pack's manifest.json, which other mod managers
 
 `optional_dependencies` lists mods (as `Owner-Name`, each also kept in `dependencies`) that players may leave out. You don't have to edit it by hand: on the app's **Modpack** page, tick the mods under *Optional mods*, and both *Export* and *Upload* write the list. Hexium keeps the key in the packages it serves (tested); Thunderstore hasn't been tested yet. **[docs/pack-authors.md](docs/pack-authors.md)** is the full guide: every field, a complete example `manifest.json`, and how to add the keys by hand. Exporting a profile that has modpacks installed makes a pack that replaces them: it lists their mods itself, not the packs, so tick any mods that should stay optional.
 
+#### Releasing an update of your pack
+
+Open the export page from **File → Export → ...modpack** and click **Fill in from (your pack)**. It copies everything from the installed pack:
+
+- name, description, readme, changelog and icon, plus the next version number
+- the optional mods, and the server name, address and Discord
+- the pack's other files (a `required.yml`, say), which you can open, edit or remove right on the page
+- the pack's **FAQ** entries: Hexium builds a pack page's FAQ tab from a `faq` folder in the zip, and **Add FAQ files** adds new ones
+
+**Generate changelog** lists what changed since the installed release, and **Undo** takes it back.
+
+Uploading to Hexium:
+
+- The app first checks that your API token can publish as the pack's author, so a wrong team fails in seconds instead of after the upload. A token belongs to one team.
+- Large packs don't time out. An 84 MB pack took about 6 minutes, with a progress bar the whole way.
+- The result stays on the page until you dismiss it.
+- Hexium may publish an update **hidden**. Check the pack's page afterwards and unhide the version if you need to.
+
 ## Install
 
 1. **[Download the installer](https://github.com/Murllin03/modpack-edition-for-gale/releases/latest/download/Gale-Modpack-Edition-Setup.exe)** (always the newest version; also on the [releases page](https://github.com/Murllin03/modpack-edition-for-gale/releases/latest)).
