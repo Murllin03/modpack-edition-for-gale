@@ -245,6 +245,17 @@ impl Profile {
                 .file_name()
                 .ok_or_else(|| eyre!("not a file: {}", path.display()))?
                 .to_string_lossy();
+            // Modpack Edition: files staged in the faq folder go back under
+            // faq/, which Hexium shows as the page's FAQ tab
+            let in_faq = path
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|dir| dir == super::from_pack::FAQ_DIR);
+            let name = if in_faq {
+                format!("{}/{name}", super::from_pack::FAQ_DIR)
+            } else {
+                name.into_owned()
+            };
             let bytes = std::fs::read(path)
                 .with_context(|| format!("failed to read {}", path.display()))?;
             trace!(%name, "writing extra file");

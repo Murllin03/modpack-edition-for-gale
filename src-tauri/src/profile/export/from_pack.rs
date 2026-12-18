@@ -43,6 +43,54 @@ pub struct InstalledPack {
     /// The pack's other top-level files (not the manifest, README, CHANGELOG
     /// or icon), which an export has to include again.
     pub root_files: Vec<PathBuf>,
+    /// Of `root_files`, the ones the pack's page lists as FAQ entries (from a
+    /// `faq` folder in its zip, which installing flattens into the pack's
+    /// folder). Filled in by [`faq_names_from_page`].
+    #[serde(default)]
+    pub faq_files: Vec<PathBuf>,
+}
+
+/// The folder in a pack's zip that Hexium shows as the page's FAQ tab.
+pub const FAQ_DIR: &str = "faq";
+
+/// Modpack Edition: the FAQ file names a Hexium mod page links to, as
+/// `/mods/<owner>/<name>/faq/<file>`.
+pub fn faq_names_from_page(html: &str, owner: &str, name: &str) -> Vec<String> {
+    let prefix = format!("/mods/{owner}/{name}/faq/");
+    let mut names: Vec<String> = Vec::new();
+
+    let mut rest = html;
+    while let Some(start) = rest.find(&prefix) {
+        rest = &rest[start + prefix.len()..];
+        let end = rest
+            .find(|c: char| c == '"' || c == '\'' || c == '<' || c == '#' || c == '?')
+            .unwrap_or(rest.len());
+        let file = percent_decode(&rest[..end]);
+        if !file.is_empty() && !file.contains('/') && !names.contains(&file) {
+            names.push(file);
+        }
+    }
+
+    names
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(byte) = u8::from_str_radix(&text[i + 1..i + 3], 16)
+        {
+            out.push(byte);
+            i += 3;
+        } else {
+            out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[derive(Deserialize, Default)]
@@ -198,6 +246,7 @@ fn read_pack(profile_dir: &Path, ident: &VersionIdent) -> eyre::Result<Installed
             blocked_client_mods: server.blocked_client_mods,
         },
         root_files,
+        faq_files: Vec::new(),
     })
 }
 
@@ -297,6 +346,14 @@ pub fn files_dir(data_dir: &Path, profile_id: i64) -> PathBuf {
 /// Files already there are kept as they are. A file the export writes itself
 /// (manifest.json, README.md...) is refused.
 pub fn stage_files(paths: &[PathBuf], dir: &Path) -> eyre::Result<Vec<PathBuf>> {
+    stage_files_into(paths, dir, false)
+}
+
+/// Like [`stage_files`], into the `faq` subfolder when `faq` is set; the
+/// export writes those under `faq/` in the zip.
+pub fn stage_files_into(paths: &[PathBuf], dir: &Path, faq: bool) -> eyre::Result<Vec<PathBuf>> {
+    let dir = if faq { dir.join(FAQ_DIR) } else { dir.to_path_buf() };
+    let dir = dir.as_path();
     fs::create_dir_all(dir)?;
 
     let mut staged = Vec::with_capacity(paths.len());
@@ -306,7 +363,7 @@ pub fn stage_files(paths: &[PathBuf], dir: &Path) -> eyre::Result<Vec<PathBuf>> 
             .ok_or_else(|| eyre::eyre!("not a file: {}", path.display()))?;
         let lower = name.to_string_lossy().to_lowercase();
         eyre::ensure!(
-            !GENERATED.contains(&lower.as_str()),
+            faq || !GENERATED.contains(&lower.as_str()),
             "{} is written from the page's own fields, so it can't be added as an extra file",
             name.to_string_lossy()
         );
@@ -325,6 +382,30 @@ pub fn stage_files(paths: &[PathBuf], dir: &Path) -> eyre::Result<Vec<PathBuf>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_faq_names_from_page() {
+        let html = r#"<a href="/mods/Orgetorix/Orgetorix_PoV/faq/Server%20Settings.md">x</a>
+            <a href="/mods/Orgetorix/Orgetorix_PoV/faq/Server%20Settings.md#top">again</a>
+            <a href="/mods/Other/Pack/faq/Not%20Ours.md">other pack</a>
+            <a href='/mods/Orgetorix/Orgetorix_PoV/faq/How+to+join.md'>y</a>"#;
+        assert_eq!(
+            faq_names_from_page(html, "Orgetorix", "Orgetorix_PoV"),
+            vec!["Server Settings.md".to_owned(), "How to join.md".to_owned()]
+        );
+        assert!(faq_names_from_page("<html></html>", "A", "B").is_empty());
+    }
+
+    #[test]
+    fn stages_faq_files_in_their_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("README.md");
+        fs::write(&src, "faq readme").unwrap();
+        let dir = tmp.path().join("staged");
+        let staged = stage_files_into(&[src], &dir, true).unwrap();
+        assert_eq!(staged, vec![dir.join(FAQ_DIR).join("README.md")]);
+        assert!(staged[0].exists());
+    }
 
     #[test]
     fn stages_copies_and_refuses_generated_names() {

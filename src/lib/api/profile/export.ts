@@ -12,7 +12,8 @@ export const code = () => invoke<ExportCodeResult>('export_code');
 export const file = (dir: string) => invoke('export_file', { dir });
 export const getPackArgs = () => invoke<ModpackInfo>('get_pack_args');
 export const getInstalledPacks = () => invoke<InstalledPack[]>('get_installed_packs');
-export const stagePackFiles = (paths: string[]) => invoke<string[]>('stage_pack_files', { paths });
+export const stagePackFiles = (paths: string[], faq = false) =>
+	invoke<string[]>('stage_pack_files', { paths, faq });
 export const openPackFile = (path: string) => invoke('open_pack_file', { path });
 export const setPackArgs = (args: ModpackArgs) => invoke('set_pack_args', { args });
 export const exportPack = (dir: string, args: ModpackArgs) => invoke('export_pack', { dir, args });

@@ -95,6 +95,13 @@
 	let installedPacks: InstalledPack[] = $state([]);
 
 	const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+	// where a file goes in the zip: files staged in the faq folder go under
+	// faq/, which Hexium shows as the page's FAQ tab
+	const zipName = (path: string) => {
+		const parts = path.split(/[\\/]/);
+		const name = parts.pop() ?? path;
+		return parts.pop()?.toLowerCase() === 'faq' ? `faq/${name}` : name;
+	};
 
 	// disabled mods are kept in the profile but left out of the pack: for a
 	// server admin, those are the extra mods players may add
@@ -130,21 +137,25 @@
 		blockedClientMods = toLines(pack.server.blockedClientMods);
 		addToAllowed(disabledMods);
 		// copies, so edits don't change the installed pack
-		rootFiles = await api.profile.export.stagePackFiles(pack.rootFiles);
+		rootFiles = [
+			...(await api.profile.export.stagePackFiles(pack.rootFiles)),
+			...(await api.profile.export.stagePackFiles(pack.faqFiles ?? [], true))
+		];
 		saveArgs();
 	}
 
 	// adds files, replacing any listed file with the same name
-	async function addRootFiles() {
-		const picked = await open({ title: 'Add files to the pack', multiple: true });
+	async function addRootFiles(faq = false) {
+		const picked = await open({
+			title: faq ? 'Add FAQ files (Markdown) to the pack' : 'Add files to the pack',
+			multiple: true,
+			filters: faq ? [{ name: 'Markdown', extensions: ['md', 'txt'] }] : undefined
+		});
 		if (!picked || picked.length === 0) return;
 
-		const staged = await api.profile.export.stagePackFiles(picked);
-		const names = new Set(staged.map((path) => fileName(path).toLowerCase()));
-		rootFiles = [
-			...rootFiles.filter((path) => !names.has(fileName(path).toLowerCase())),
-			...staged
-		];
+		const staged = await api.profile.export.stagePackFiles(picked, faq);
+		const names = new Set(staged.map((path) => zipName(path).toLowerCase()));
+		rootFiles = [...rootFiles.filter((path) => !names.has(zipName(path).toLowerCase())), ...staged];
 		saveArgs();
 	}
 
@@ -779,12 +790,12 @@
 
 		<FormField
 			label="Other files in the pack ({rootFiles.length})"
-			description="Written at the top of the zip, next to the manifest (a required.yml, say). Fill in from an installed pack brings over the files it has. Open edits the pack's own copy, so the installed pack isn't changed; save it, and the next export uses your changes."
+			description="Written at the top of the zip, next to the manifest (a required.yml, say). Files shown as faq/… go in the zip's faq folder, which Hexium shows as the pack page's FAQ tab. Fill in from an installed pack brings over the files it has, and its FAQ entries if its Hexium page lists them. Open edits the pack's own copy, so the installed pack isn't changed; save it, and the next export uses your changes."
 		>
 			<div class="mt-1 flex flex-col gap-1">
 				{#each rootFiles as file, i (`${file}-${i}`)}
 					<div class="text-primary-200 flex items-center gap-2 font-mono text-sm">
-						<span class="grow truncate" title={file}>{fileName(file)}</span>
+						<span class="grow truncate" title={file}>{zipName(file)}</span>
 						<Button
 							color="primary"
 							icon="mdi:open-in-new"
@@ -805,8 +816,17 @@
 					</div>
 				{/each}
 			</div>
-			<div class="mt-1">
-				<Button color="primary" icon="mdi:file-plus" onclick={addRootFiles}>Add files</Button>
+			<div class="mt-1 flex gap-2">
+				<Button color="primary" icon="mdi:file-plus" onclick={() => addRootFiles()}
+					>Add files</Button
+				>
+				<Button
+					color="primary"
+					icon="mdi:frequently-asked-questions"
+					onclick={() => addRootFiles(true)}
+				>
+					Add FAQ files
+				</Button>
 			</div>
 		</FormField>
 

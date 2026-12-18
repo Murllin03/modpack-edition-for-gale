@@ -136,28 +136,83 @@ pub fn get_pack_args(app: AppHandle) -> Result<Option<ModpackInfo>> {
 /// Modpack Edition: the modpacks installed in the active profile that the
 /// export page can be filled from (see [`super::from_pack`]).
 #[command]
-pub fn get_installed_packs(app: AppHandle) -> Result<Vec<InstalledPack>> {
+pub async fn get_installed_packs(app: AppHandle) -> Result<Vec<InstalledPack>> {
     // only hold the locks to find the packs, not while reading their files
-    let (profile_dir, packs) = {
+    let (profile_dir, packs, game_slug) = {
         let manager = app.lock_manager();
         let thunderstore = app.lock_thunderstore();
         let profile = manager.active_profile();
 
-        (profile.path.clone(), profile.top_pack_idents(&thunderstore))
+        (
+            profile.path.clone(),
+            profile.top_pack_idents(&thunderstore),
+            manager.active_game.slug.to_string(),
+        )
     };
 
-    Ok(super::from_pack::read_installed_packs(&profile_dir, &packs))
+    let mut packs = super::from_pack::read_installed_packs(&profile_dir, &packs);
+
+    // Modpack Edition: installing drops the zip's faq folder (its files land
+    // loose in the pack's folder), so ask the pack's Hexium page which of
+    // them are FAQ entries
+    for pack in &mut packs {
+        let url = format!(
+            "https://{game_slug}.hexium.gg/mods/{}/{}",
+            pack.author, pack.name
+        );
+        let html = match faq_client().get(&url).send().await {
+            Ok(response) if response.status().is_success() => {
+                response.text().await.unwrap_or_default()
+            }
+            Ok(_) => continue,
+            Err(err) => {
+                warn!("couldn't read {url} for its FAQ: {err}");
+                continue;
+            }
+        };
+
+        let names = super::from_pack::faq_names_from_page(&html, &pack.author, &pack.name);
+        pack.faq_files = pack
+            .root_files
+            .iter()
+            .filter(|path| {
+                path.file_name()
+                    .is_some_and(|file| names.iter().any(|name| name.eq_ignore_ascii_case(&file.to_string_lossy())))
+            })
+            .cloned()
+            .collect();
+    }
+
+    Ok(packs)
+}
+
+fn faq_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .expect("failed to build the HTTP client")
+    })
 }
 
 /// Modpack Edition: copies files into the active profile's folder of extra
 /// pack files (see [`super::from_pack::files_dir`]) and returns the copies.
 #[command]
-pub fn stage_pack_files(paths: Vec<PathBuf>, app: AppHandle) -> Result<Vec<PathBuf>> {
+pub fn stage_pack_files(
+    paths: Vec<PathBuf>,
+    faq: Option<bool>,
+    app: AppHandle,
+) -> Result<Vec<PathBuf>> {
     let data_dir = app.lock_prefs().data_dir.to_path_buf();
     let profile_id = app.lock_manager().active_profile().id;
     let dir = super::from_pack::files_dir(&data_dir, profile_id);
 
-    Ok(super::from_pack::stage_files(&paths, &dir)?)
+    Ok(super::from_pack::stage_files_into(
+        &paths,
+        &dir,
+        faq.unwrap_or(false),
+    )?)
 }
 
 /// Modpack Edition: opens an extra pack file in its default app, to edit it.

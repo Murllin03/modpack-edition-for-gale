@@ -270,6 +270,8 @@ export type InstalledPack = {
 	optionalMods: string[];
 	server: PackServerArgs;
 	rootFiles: string[];
+	/** Of rootFiles, the ones the pack's Hexium page lists in its FAQ tab. */
+	faqFiles: string[];
 };
 
 export type PackServerArgs = {

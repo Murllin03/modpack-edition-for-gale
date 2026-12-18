@@ -36,6 +36,10 @@ installed pack:
 - the optional mods and server details from its manifest
 - any other files the pack has at the top of its zip (a `required.yml`, say),
   listed under **Other files in the pack**
+- the FAQ entries its Hexium page shows, listed as `faq/…`. Hexium builds a
+  pack page's **FAQ** tab from a `faq` folder in the zip; installing a pack
+  drops that folder, so the app asks the pack's page which files were in it.
+  To add new ones, click **Add FAQ files**
 - the profile's disabled mods, added to **Allowed client mods**
 
 Click **Generate changelog for (version)** to add what changed since the
