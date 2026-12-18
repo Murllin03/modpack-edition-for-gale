@@ -9,10 +9,9 @@ use bytes::Bytes;
 use eyre::{Context, OptionExt, Result, bail, ensure, eyre};
 use futures_util::{StreamExt, TryStreamExt};
 use image::{ImageFormat, imageops::FilterType};
-use itertools::Itertools;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Url};
+use tauri::{AppHandle, Emitter, Url};
 use tracing::{debug, info, trace};
 use uuid::Uuid;
 use zip::{ZipWriter, write::SimpleFileOptions};
@@ -318,6 +317,109 @@ fn upload_client() -> &'static reqwest::Client {
 /// each would take as long as the whole file.
 const PARALLEL_PARTS: usize = 3;
 
+/// Modpack Edition: how far an upload has got, sent to the export page as
+/// `modpack_upload_progress`.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct UploadProgress {
+    /// `checking`, `uploading`, `finishing` or `submitting`
+    stage: &'static str,
+    sent: u64,
+    total: u64,
+}
+
+fn emit_progress(app: &AppHandle, stage: &'static str, sent: u64, total: u64) {
+    let _ = app.emit("modpack_upload_progress", UploadProgress { stage, sent, total });
+}
+
+/// Bytes sent in each piece of a part, and so how often progress is reported.
+const PROGRESS_PIECE: usize = 256 * 1024;
+
+/// Every message in a JSON error body, wherever the site put it.
+fn error_messages(body: &str) -> Vec<String> {
+    fn collect(value: &serde_json::Value, out: &mut Vec<String>) {
+        match value {
+            serde_json::Value::String(text) => out.push(text.clone()),
+            serde_json::Value::Array(items) => items.iter().for_each(|item| collect(item, out)),
+            serde_json::Value::Object(map) => map.values().for_each(|item| collect(item, out)),
+            _ => (),
+        }
+    }
+
+    let mut out = Vec::new();
+    match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(value) => collect(&value, &mut out),
+        Err(_) if !body.trim_start().starts_with('<') && !body.trim().is_empty() => {
+            out.push(body.trim().to_owned())
+        }
+        Err(_) => (),
+    }
+
+    out.into_iter()
+        .map(|message| match message.split_once(':') {
+            // "field: message"
+            Some((field, rest)) if !field.is_empty()
+                && field.chars().all(|c| c.is_ascii_lowercase() || c == '_') => rest.trim().to_owned(),
+            _ => message,
+        })
+        .collect()
+}
+
+fn team_error(author: &str, backend: Backend) -> eyre::Report {
+    eyre!(
+        "your {backend:?} API token can't publish as \"{author}\". A token belongs to one team: set Author to that team's name, or use a token from the {author} team."
+    )
+}
+
+/// Modpack Edition: asks the site, before the long upload, whether the token
+/// may publish as `author`. Submitting with an upload that doesn't exist
+/// publishes nothing; the site checks the token's team and answers with an
+/// error, which says whether the team was the problem. Anything this can't
+/// tell is left for the real submit.
+async fn check_author(author: &str, game: Game, backend: Backend, token: &str) -> Result<()> {
+    let metadata = PackageSubmissionMetadata {
+        author_name: author.to_owned(),
+        has_nsfw_content: false,
+        upload_uuid: Uuid::new_v4(),
+        categories: Vec::new(),
+        communities: vec![game.slug.to_string()],
+        community_categories: HashMap::new(),
+    };
+
+    let url = format!("{}/submission/submit/", backend.modpack_upload_base_url());
+    let response = match upload_client()
+        .post(url)
+        .bearer_auth(token)
+        .json(&metadata)
+        .timeout(std::time::Duration::from_secs(60))
+        .send()
+        .await
+    {
+        Ok(response) => response,
+        Err(err) => {
+            info!("couldn't check the author before uploading: {err}");
+            return Ok(());
+        }
+    };
+
+    let status = response.status();
+    let messages = error_messages(&response.text().await.unwrap_or_default());
+    info!(%status, ?messages, "checked the author before uploading");
+
+    if status == StatusCode::UNAUTHORIZED {
+        bail!("{backend:?} didn't accept your API token; set it again from the upload button");
+    }
+
+    if messages
+        .iter()
+        .any(|message| message.to_lowercase().contains("team"))
+    {
+        return Err(team_error(author, backend));
+    }
+
+    Ok(())
+}
+
 fn base_request(
     _app: &AppHandle,
     tail: impl Display,
@@ -346,6 +448,10 @@ pub async fn publish(
 
     info!("publishing modpack");
 
+    let total = data.len() as u64;
+    emit_progress(app, "checking", 0, total);
+    check_author(&args.author, game, args.backend, &token).await?;
+
     let response = initiate_upload(
         app,
         args.name.clone(),
@@ -364,8 +470,11 @@ pub async fn publish(
         "uploading modpack"
     );
 
+    let sent = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    emit_progress(app, "uploading", 0, total);
+
     let parts = futures_util::stream::iter(response.upload_urls)
-        .map(|part| upload_chunk(app, part, data.clone()))
+        .map(|part| upload_chunk(app, part, data.clone(), sent.clone()))
         .buffer_unordered(PARALLEL_PARTS)
         .try_collect::<Vec<_>>()
         .await;
@@ -380,13 +489,18 @@ pub async fn publish(
         }
     };
 
+    emit_progress(app, "finishing", total, total);
     finish_upload(app, parts, &uuid, args.backend, &token)
         .await
         .context("failed to finalize upload")?;
 
-    submit_package(app, uuid, game, args, &token)
+    emit_progress(app, "submitting", total, total);
+    let started = std::time::Instant::now();
+    let result = submit_package(app, uuid, game, args, &token)
         .await
-        .context("failed to submit package")
+        .context("failed to submit package");
+    info!(seconds = started.elapsed().as_secs(), ok = result.is_ok(), "submitted modpack");
+    result
 }
 
 async fn initiate_upload(
@@ -417,14 +531,37 @@ async fn initiate_upload(
     Ok(response)
 }
 
-async fn upload_chunk(_app: &AppHandle, part: UploadPartUrl, data: Bytes) -> Result<CompletedPart> {
+async fn upload_chunk(
+    app: &AppHandle,
+    part: UploadPartUrl,
+    data: Bytes,
+    sent: std::sync::Arc<std::sync::atomic::AtomicU64>,
+) -> Result<CompletedPart> {
+    use std::sync::atomic::Ordering;
+
     let start = part.offset as usize;
     let end = start + part.length as usize;
     let chunk = data.slice(start..end);
+    let total = data.len() as u64;
+
+    // Modpack Edition: send the part in pieces, reporting progress as each
+    // one goes; the length header keeps it a plain (not chunked) upload
+    let pieces = (0..chunk.len())
+        .step_by(PROGRESS_PIECE)
+        .map(|offset| chunk.slice(offset..(offset + PROGRESS_PIECE).min(chunk.len())))
+        .collect::<Vec<_>>();
+    let app_handle = app.clone();
+    let counter = sent.clone();
+    let body = futures_util::stream::iter(pieces).map(move |piece| {
+        let now = counter.fetch_add(piece.len() as u64, Ordering::Relaxed) + piece.len() as u64;
+        emit_progress(&app_handle, "uploading", now, total);
+        Ok::<_, std::io::Error>(piece)
+    });
 
     let response = upload_client()
         .put(&part.url)
-        .body(chunk)
+        .header(reqwest::header::CONTENT_LENGTH, chunk.len())
+        .body(reqwest::Body::wrap_stream(body))
         .send()
         .await?
         .error_for_status()?;
@@ -514,37 +651,21 @@ async fn submit_package(
         return Ok(response.json::<UploadSubmissionResult>().await?);
     }
 
-    if status == StatusCode::BAD_REQUEST
-        && let Ok(Some(err)) = handle_bad_request(response).await
+    // Modpack Edition: show whatever the site said, wherever it put it
+    let messages = error_messages(&response.text().await.unwrap_or_default());
+
+    if messages
+        .iter()
+        .any(|message| message.to_lowercase().contains("team"))
     {
-        bail!("{}", err)
+        return Err(team_error(&metadata.author_name, args.backend));
+    }
+
+    if !messages.is_empty() {
+        bail!("{}", messages.join(", "));
     }
 
     bail!("unexpected error: {}", status);
-
-    async fn handle_bad_request(response: reqwest::Response) -> Result<Option<String>> {
-        #[derive(Deserialize)]
-        struct Error {
-            file: Vec<String>,
-        }
-
-        let err = response.json::<Error>().await?;
-
-        if err.file.is_empty() {
-            return Ok(None);
-        }
-
-        Ok(Some(
-            err.file
-                .into_iter()
-                .map(|err| match err.split_once(':') {
-                    Some((_field, msg)) => msg.trim().to_owned(),
-                    None => err,
-                })
-                .collect_vec()
-                .join(", "),
-        ))
-    }
 }
 
 trait ReqwestResponseExt {
@@ -587,6 +708,21 @@ impl ReqwestResponseExt for reqwest::Response {
 mod optional_tests {
     use super::*;
     use crate::thunderstore::VersionIdent;
+
+    #[test]
+    fn reads_error_messages() {
+        assert_eq!(
+            error_messages(r#"{"file": ["file: This token does not belong to that team."]}"#),
+            vec!["This token does not belong to that team.".to_owned()]
+        );
+        assert_eq!(
+            error_messages(r#"{"author_name": ["Bad team"], "detail": "Upload not found"}"#).len(),
+            2
+        );
+        assert_eq!(error_messages(r#"{"non_field_errors": ["Something: went wrong"]}"#), vec!["Something: went wrong".to_owned()]);
+        assert!(error_messages("<!DOCTYPE html><html>").is_empty());
+        assert_eq!(error_messages("plain text"), vec!["plain text".to_owned()]);
+    }
 
     #[test]
     fn keeps_only_packed_mods() {

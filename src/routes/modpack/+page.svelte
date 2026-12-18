@@ -31,6 +31,7 @@
 	import { m, modpack_button_export, modpack_includeFiles_title } from '$lib/paraglide/messages';
 	import Info from '$lib/components/ui/Info.svelte';
 	import { communityUrl } from '$lib/util';
+	import { listen } from '@tauri-apps/api/event';
 
 	const URL_PATTERN =
 		'[Hh][Tt][Tt][Pp][Ss]?://(?:(?:[a-zA-Z\u00a1-\uffff0-9]+-?)*[a-zA-Z\u00a1-\uffff0-9]+)(?:.(?:[a-zA-Z\u00a1-\uffff0-9]+-?)*[a-zA-Z\u00a1-\uffff0-9]+)*(?:.(?:[a-zA-Z\u00a1-\uffff]{2,}))(?::d{2,5})?(?:/[^s]*)?';
@@ -52,6 +53,29 @@
 	let doneDialogOpen = $state(false);
 	let uploadResult: UploadSubmissionResult = $state({});
 	let loading: string | null = $state(null);
+
+	// Modpack Edition: upload progress and the last upload's outcome, which
+	// stays on the page until the next upload
+	type UploadProgress = {
+		stage: 'checking' | 'uploading' | 'finishing' | 'submitting';
+		sent: number;
+		total: number;
+	};
+	let uploadProgress: UploadProgress | null = $state(null);
+	let uploadError: string | null = $state(null);
+	let uploadDone: string | null = $state(null);
+
+	const uploadStageText = {
+		checking: 'Checking your API token can publish as this author...',
+		uploading: 'Uploading',
+		finishing: 'Finishing the upload...',
+		submitting:
+			'Waiting for the site to check and publish the pack. This can take a few minutes for a large pack...'
+	};
+
+	function megabytes(bytes: number) {
+		return (bytes / 1_000_000).toFixed(1);
+	}
 
 	// Modpack Edition: mods players may leave out (`Owner-Name`, any case)
 	let optionalMods: string[] = $state([]);
@@ -303,10 +327,22 @@
 		}
 
 		loading = m.modpack_uploadToServer_loading({ backend });
+		uploadError = null;
+		uploadDone = null;
+		uploadProgress = null;
+		const unlisten = await listen<UploadProgress>('modpack_upload_progress', (evt) => {
+			uploadProgress = evt.payload;
+		});
+
 		try {
 			uploadResult = await api.profile.export.uploadPack(args());
+			uploadDone = `${author}-${name} ${versionNumber} was published to ${backend}.`;
 			doneDialogOpen = true;
+		} catch (err) {
+			uploadError = typeof err === 'string' ? err : String(err);
 		} finally {
+			unlisten();
+			uploadProgress = null;
 			loading = null;
 		}
 	}
@@ -388,8 +424,37 @@
 		<div
 			class="text-primary-700 dark:text-primary-200 absolute inset-0 flex items-center justify-center gap-2 text-lg"
 		>
-			<Spinner />
-			{loading}
+			{#if uploadProgress}
+				<div class="flex w-full max-w-xl flex-col items-center gap-3 px-6">
+					<div class="flex items-center gap-2">
+						<Spinner />
+						{loading}
+					</div>
+					<div class="bg-primary-800 h-3 w-full overflow-hidden rounded-full">
+						<div
+							class="bg-accent-500 h-full rounded-full transition-[width] duration-200"
+							class:animate-pulse={uploadProgress.stage !== 'uploading'}
+							style="width: {uploadProgress.total > 0
+								? Math.round((uploadProgress.sent / uploadProgress.total) * 100)
+								: 0}%"
+						></div>
+					</div>
+					<div class="text-primary-300 text-center text-sm">
+						{#if uploadProgress.stage === 'uploading'}
+							{uploadStageText.uploading}
+							{megabytes(uploadProgress.sent)} of {megabytes(uploadProgress.total)} MB ({uploadProgress.total >
+							0
+								? Math.round((uploadProgress.sent / uploadProgress.total) * 100)
+								: 0}%)
+						{:else}
+							{uploadStageText[uploadProgress.stage]}
+						{/if}
+					</div>
+				</div>
+			{:else}
+				<Spinner />
+				{loading}
+			{/if}
 		</div>
 	{:else}
 		{#if installedPacks.length > 0}
@@ -766,6 +831,32 @@
 				{/if}
 
 				<Select type="single" triggerClass="grow" items={backendItems} bind:value={backend} />
+			</div>
+		{/if}
+
+		{#if uploadError}
+			<!-- Modpack Edition: the last upload's error stays until dismissed -->
+			<div
+				class="mt-3 flex items-start gap-3 rounded-lg border border-red-500 bg-red-900/30 px-4 py-3 text-red-200"
+			>
+				<div class="grow">
+					<div class="font-semibold text-red-100">The upload failed</div>
+					<div class="text-sm whitespace-pre-wrap">{uploadError}</div>
+				</div>
+				<Button color="primary" onclick={() => (uploadError = null)}>Dismiss</Button>
+			</div>
+		{:else if uploadDone}
+			<div
+				class="mt-3 flex items-start gap-3 rounded-lg border border-green-500 bg-green-900/30 px-4 py-3 text-green-200"
+			>
+				<div class="grow">
+					<div class="font-semibold text-green-100">Upload finished</div>
+					<div class="text-sm">
+						{uploadDone}
+						<Link href={communityUrl(backend, author, name)}>Open its page</Link>
+					</div>
+				</div>
+				<Button color="primary" onclick={() => (uploadDone = null)}>Dismiss</Button>
 			</div>
 		{/if}
 
