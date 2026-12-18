@@ -19,7 +19,7 @@ use tracing::warn;
 use super::modpack::ServerArgs;
 use crate::{
     profile::Profile,
-    thunderstore::{BorrowedMod, Thunderstore},
+    thunderstore::{Thunderstore, VersionIdent},
 };
 
 /// What the export page can take from an installed modpack.
@@ -79,22 +79,32 @@ const GENERATED: &[&str] = &["manifest.json", "readme.md", "changelog.md", "icon
 impl Profile {
     /// The modpacks installed for their own sake (not inside another pack),
     /// in profile order, that the export page can be filled from.
-    pub fn installed_packs(&self, thunderstore: &Thunderstore) -> Vec<InstalledPack> {
+    /// The idents of [`Self::top_packs`]: all [`read_installed_packs`] needs,
+    /// so the caller can release its locks before reading files.
+    pub fn top_pack_idents(&self, thunderstore: &Thunderstore) -> Vec<VersionIdent> {
         self.top_packs(thunderstore)
             .into_iter()
-            .filter_map(|pack| match read_pack(&self.path, pack) {
-                Ok(info) => Some(info),
-                Err(err) => {
-                    warn!(pack = %pack.ident(), "can't read installed modpack: {err:#}");
-                    None
-                }
-            })
+            .map(|pack| pack.ident().clone())
             .collect()
     }
 }
 
-fn read_pack(profile_dir: &Path, pack: BorrowedMod<'_>) -> eyre::Result<InstalledPack> {
-    let ident = pack.ident();
+/// The modpacks the export page can be filled from: the installed copies of
+/// `packs` (see [`Profile::top_pack_idents`]) in the profile at `profile_dir`.
+pub fn read_installed_packs(profile_dir: &Path, packs: &[VersionIdent]) -> Vec<InstalledPack> {
+    packs
+        .iter()
+        .filter_map(|ident| match read_pack(profile_dir, ident) {
+            Ok(info) => Some(info),
+            Err(err) => {
+                warn!(pack = %ident, "can't read installed modpack: {err:#}");
+                None
+            }
+        })
+        .collect()
+}
+
+fn read_pack(profile_dir: &Path, ident: &VersionIdent) -> eyre::Result<InstalledPack> {
     let dir = find_pack_dir(profile_dir, ident.full_name())
         .ok_or_else(|| eyre::eyre!("no folder with its manifest.json in the profile"))?;
 

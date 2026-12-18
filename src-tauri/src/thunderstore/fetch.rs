@@ -91,6 +91,11 @@ async fn fetch_single_package_loop(
 
         *is_first &= result.is_err();
 
+        // Release the package list before locking the profiles: commands lock
+        // them the other way round (profiles, then packages), and holding both
+        // here could deadlock with one of them.
+        drop(state);
+
         // notify frontend to show any mod updates that were just fetched
         app.lock_manager().active_profile().notify_frontend(app)?;
 

@@ -64,11 +64,12 @@ pub async fn query_loop(app: AppHandle) -> Result<()> {
 
     loop {
         {
+            // profiles before packages, the order commands lock them in, so
+            // this loop can't deadlock with one of them
+            let manager = app.lock_manager();
             let mut thunderstore = app.lock_thunderstore();
 
             if let Some(args) = &thunderstore.current_query {
-                let manager = app.lock_manager();
-
                 let mods = thunderstore.query_mods(args, &manager).collect_vec();
                 app.emit_buffered("mod_query_result", &mods);
 

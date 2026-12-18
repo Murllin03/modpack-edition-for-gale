@@ -123,10 +123,16 @@ pub fn get_pack_args(app: AppHandle) -> Result<Option<ModpackInfo>> {
 /// export page can be filled from (see [`super::from_pack`]).
 #[command]
 pub fn get_installed_packs(app: AppHandle) -> Result<Vec<InstalledPack>> {
-    let manager = app.lock_manager();
-    let thunderstore = app.lock_thunderstore();
+    // only hold the locks to find the packs, not while reading their files
+    let (profile_dir, packs) = {
+        let manager = app.lock_manager();
+        let thunderstore = app.lock_thunderstore();
+        let profile = manager.active_profile();
 
-    Ok(manager.active_profile().installed_packs(&thunderstore))
+        (profile.path.clone(), profile.top_pack_idents(&thunderstore))
+    };
+
+    Ok(super::from_pack::read_installed_packs(&profile_dir, &packs))
 }
 
 /// Modpack Edition: copies files into the active profile's folder of extra
