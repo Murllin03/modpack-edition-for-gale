@@ -420,6 +420,21 @@
 				</HelpCard>
 			{/if}
 		{:else}
+			<!-- Modpack Edition: above the list, so it's seen without scrolling -->
+			<OptionalModsPanel
+				bind:items={optionalItems}
+				onmove={onmoveOptional}
+				{reorderable}
+				available={optionalAvailable}
+				{locked}
+				{contextItems}
+				{updates}
+				selectedUuid={selectedMod?.data.uuid ?? null}
+				ontoggle={toggleMod}
+				onselect={selectMod}
+				onadd={addOptional}
+			/>
+
 			<ReorderableList bind:items {onmove} {reorderable} group={isModpack}>
 				{#snippet mod({ mod, index })}
 					<ProfileModListItem
@@ -435,20 +450,6 @@
 					/>
 				{/snippet}
 			</ReorderableList>
-
-			<OptionalModsPanel
-				bind:items={optionalItems}
-				onmove={onmoveOptional}
-				{reorderable}
-				available={optionalAvailable}
-				{locked}
-				{contextItems}
-				{updates}
-				selectedUuid={selectedMod?.data.uuid ?? null}
-				ontoggle={toggleMod}
-				onselect={selectMod}
-				onadd={addOptional}
-			/>
 		{/if}
 	</div>
 

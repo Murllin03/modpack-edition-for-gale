@@ -45,7 +45,8 @@
 		onadd
 	}: Props = $props();
 
-	const expanded = new PersistedState('optionalModsExpanded', true);
+	// starts collapsed, so the required mods below get the room
+	const expanded = new PersistedState('optionalModsOpen', false);
 
 	let adding: Set<string> = $state(new Set());
 
@@ -81,7 +82,7 @@
 
 {#if total > 0}
 	<div
-		class="border-primary-300 dark:border-primary-700 mt-2 mb-2 flex shrink-0 flex-col overflow-hidden rounded-lg border {expanded.current
+		class="border-primary-300 dark:border-primary-700 mt-1 mb-2 flex shrink-0 flex-col overflow-hidden rounded-lg border {expanded.current
 			? 'max-h-[40%]'
 			: ''}"
 	>
@@ -97,8 +98,14 @@
 			<span class="text-primary-500 dark:text-primary-400 text-sm">
 				{installedCount} of {total} installed
 			</span>
-			<span class="text-primary-500 dark:text-primary-400 ml-auto hidden truncate text-xs md:block">
-				Your modpack offers these but doesn't require them. Add or remove them any time.
+			<span
+				class="text-primary-500 dark:text-primary-400 ml-2 hidden truncate text-xs italic opacity-80 md:block"
+			>
+				{#if expanded.current}
+					Your modpack offers these but doesn't require them. Add or remove them any time.
+				{:else}
+					Expand to see the extra mods available with this modpack
+				{/if}
 			</span>
 		</button>
 
