@@ -313,6 +313,19 @@ impl Profile {
         self.get_mod(uuid).is_ok()
     }
 
+    /// Modpack Edition: the installed copy of a mod by its `Owner-Name`,
+    /// other than the one with `except`'s uuid. The same mod has a different
+    /// uuid on Thunderstore and Hexium, and both copies install into the same
+    /// folder, so a profile should only ever have one of them.
+    pub(crate) fn same_named_mod(&self, full_name: &str, except: Uuid) -> Option<&ProfileMod> {
+        self.mods.iter().find(|profile_mod| {
+            profile_mod.uuid() != except
+                && profile_mod
+                    .as_thunderstore()
+                    .is_some_and(|(ts_mod, _)| ts_mod.ident.full_name().eq_ignore_ascii_case(full_name))
+        })
+    }
+
     fn thunderstore_mods(&self) -> impl Iterator<Item = (&ThunderstoreMod, bool)> {
         self.mods.iter().filter_map(ProfileMod::as_thunderstore)
     }
@@ -360,7 +373,13 @@ impl Profile {
     ) -> impl Iterator<Item = BorrowedMod<'a>> + 'a {
         thunderstore
             .dependencies(dependencies)
-            .filter(|dep| !self.has_mod(dep.package.uuid))
+            .filter(|dep| {
+                // Modpack Edition: installed from the other site counts too
+                !self.has_mod(dep.package.uuid)
+                    && self
+                        .same_named_mod(dep.package.full_name(), dep.package.uuid)
+                        .is_none()
+            })
     }
 
     /// Recursively finds the dependencies of the given mods that are installed

@@ -215,6 +215,23 @@ impl InstallQueueLock<'_> {
                 bail!("mod is already installed");
             }
 
+            // Modpack Edition: the same mod from the other site
+            if !allow_multiple
+                && mods.len() == 1
+                && let Ok(borrowed) = mods[0].id.borrow(&thunderstore)
+                && let Some(other) =
+                    profile.same_named_mod(borrowed.package.full_name(), borrowed.package.uuid)
+            {
+                let from = other
+                    .as_thunderstore()
+                    .map(|(ts_mod, _)| ts_mod.id.backend)
+                    .unwrap_or_default();
+                bail!(
+                    "{} is already installed (from {from:?}); remove that copy first to install this one",
+                    other.full_name()
+                );
+            }
+
             let upgrade_deps = options.upgrade_deps;
             let skip_missing = &options.skip_missing;
             let held = &options.held;

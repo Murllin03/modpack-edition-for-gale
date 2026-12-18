@@ -97,8 +97,19 @@ impl Profile {
             "removing mod"
         );
 
-        self.installer_for(profile_mod)
-            .uninstall(profile_mod, self)?;
+        // Modpack Edition: another entry for the same mod (installed from the
+        // other site) shares its folder, so leave the files to that one
+        let shared = profile_mod
+            .as_thunderstore()
+            .and_then(|(ts_mod, _)| self.same_named_mod(ts_mod.ident.full_name(), uuid))
+            .is_some();
+
+        if shared {
+            debug!(%uuid, "another copy of this mod uses its files, keeping them");
+        } else {
+            self.installer_for(profile_mod)
+                .uninstall(profile_mod, self)?;
+        }
 
         self.mods.remove(index);
 

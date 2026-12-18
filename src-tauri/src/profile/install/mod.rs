@@ -218,6 +218,25 @@ impl ModInstall {
         let uuid = id.package_uuid;
         let install_time = install_time.unwrap_or_else(Utc::now);
 
+        // Modpack Edition: a copy of the same mod from the other site was
+        // installed into the same folder, which this install has just
+        // replaced; drop its entry instead of keeping two
+        let mut index = index;
+        if let Some(other) = profile
+            .same_named_mod(ident.full_name(), uuid)
+            .map(ProfileMod::uuid)
+            && let Ok(other_index) = profile.index_of(other)
+        {
+            tracing::info!(
+                mod_name = %ident.full_name(),
+                "replacing the copy of this mod installed from the other site"
+            );
+            profile.mods.remove(other_index);
+            index = index.or(Some(other_index)).map(|index| {
+                if index > other_index { index - 1 } else { index }
+            });
+        }
+
         let profile_mod = ProfileMod::new_at(
             install_time,
             ProfileModKind::Thunderstore(ThunderstoreMod { ident, id }),
