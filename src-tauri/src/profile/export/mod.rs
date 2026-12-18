@@ -28,6 +28,7 @@ use crate::{
 
 mod changelog;
 pub mod commands;
+pub mod from_pack;
 pub mod modpack;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

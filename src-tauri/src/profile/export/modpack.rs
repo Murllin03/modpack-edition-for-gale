@@ -6,8 +6,8 @@ use std::{
 };
 
 use bytes::Bytes;
-use eyre::{Context, OptionExt, Result, anyhow, bail, ensure, eyre};
-use futures_util::future::try_join_all;
+use eyre::{Context, OptionExt, Result, bail, ensure, eyre};
+use futures_util::{StreamExt, TryStreamExt};
 use image::{ImageFormat, imageops::FilterType};
 use itertools::Itertools;
 use reqwest::StatusCode;
@@ -20,7 +20,6 @@ use zip::{ZipWriter, write::SimpleFileOptions};
 use crate::{
     game::Game,
     profile::Profile,
-    state::ManagerExt,
     thunderstore::{
         Backend, CompletedPart, ModId, PackageManifest, PackageSubmissionMetadata, Thunderstore,
         UploadPartUrl, UploadSubmissionResult, UserMediaFinishUploadParams,
@@ -94,6 +93,11 @@ pub struct ModpackArgs {
     /// manifest as `server` (see [`crate::profile::pack_server`]).
     #[serde(default)]
     pub server: ServerArgs,
+    /// Modpack Edition: other files written at the top of the zip, next to
+    /// the manifest (taken over from an installed pack, see
+    /// [`super::from_pack`]).
+    #[serde(default)]
+    pub root_files: Vec<PathBuf>,
 }
 
 /// Modpack Edition: the export page's server fields. Empty fields are left
@@ -230,6 +234,18 @@ impl Profile {
 
         write_icon(&args.icon_path, &mut zip).context("failed to write icon")?;
 
+        for path in &args.root_files {
+            let name = path
+                .file_name()
+                .ok_or_else(|| eyre!("not a file: {}", path.display()))?
+                .to_string_lossy();
+            let bytes = std::fs::read(path)
+                .with_context(|| format!("failed to read {}", path.display()))?;
+            trace!(%name, "writing extra file");
+            zip.start_file(name, SimpleFileOptions::default())?;
+            zip.write_all(&bytes)?;
+        }
+
         super::write_config(
             args.include_files
                 .iter()
@@ -273,15 +289,37 @@ where
     Ok(())
 }
 
+/// Modpack Edition: the app's shared HTTP client gives up when a server
+/// sends nothing for 30 seconds. Uploading a large pack, the parts and the
+/// final submit (which the site answers only once it has checked the whole
+/// zip) can take longer than that, so uploads use their own client with a
+/// generous overall limit instead.
+fn upload_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(concat!("Kesomannen-Gale/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(std::time::Duration::from_secs(30))
+            .timeout(std::time::Duration::from_secs(15 * 60))
+            .build()
+            .expect("failed to build the upload HTTP client")
+    })
+}
+
+/// Parts uploaded at once: all of them together share the connection, so
+/// each would take as long as the whole file.
+const PARALLEL_PARTS: usize = 3;
+
 fn base_request(
-    app: &AppHandle,
+    _app: &AppHandle,
     tail: impl Display,
     backend: Backend,
     token: impl Display,
-) -> reqwest_middleware::RequestBuilder {
+) -> reqwest::RequestBuilder {
     let url = format!("{}/{tail}/", backend.modpack_upload_base_url());
 
-    app.http().post(url).bearer_auth(token)
+    upload_client().post(url).bearer_auth(token)
 }
 
 pub async fn publish(
@@ -313,17 +351,19 @@ pub async fn publish(
 
     let uuid = response.user_media.uuid.ok_or_eyre("no uuid in response")?;
 
-    let tasks = response.upload_urls.into_iter().map(|part| {
-        let data = data.clone();
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move { upload_chunk(&app, part, data).await })
-    });
+    info!(
+        size = data.len(),
+        parts = response.upload_urls.len(),
+        "uploading modpack"
+    );
 
-    let parts = match try_join_all(tasks)
-        .await
-        .map_err(|err| anyhow!(err))
-        .and_then(|parts| parts.into_iter().collect::<Result<Vec<_>>>())
-    {
+    let parts = futures_util::stream::iter(response.upload_urls)
+        .map(|part| upload_chunk(app, part, data.clone()))
+        .buffer_unordered(PARALLEL_PARTS)
+        .try_collect::<Vec<_>>()
+        .await;
+
+    let parts = match parts {
         Ok(parts) => parts,
         Err(err) => {
             abort_upload(app, &uuid, args.backend, &token)
@@ -370,13 +410,12 @@ async fn initiate_upload(
     Ok(response)
 }
 
-async fn upload_chunk(app: &AppHandle, part: UploadPartUrl, data: Bytes) -> Result<CompletedPart> {
+async fn upload_chunk(_app: &AppHandle, part: UploadPartUrl, data: Bytes) -> Result<CompletedPart> {
     let start = part.offset as usize;
     let end = start + part.length as usize;
     let chunk = data.slice(start..end);
 
-    let response = app
-        .http()
+    let response = upload_client()
         .put(&part.url)
         .body(chunk)
         .send()

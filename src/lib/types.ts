@@ -251,6 +251,25 @@ export type ModpackArgs = {
 	optionalMods: string[];
 	/** Modpack Edition: written to the manifest as `server`; empty fields are left out. */
 	server: PackServerArgs;
+	/** Modpack Edition: other files written at the top of the zip (paths on disk). */
+	rootFiles: string[];
+};
+
+/** Modpack Edition: what the export page can take from an installed modpack. */
+export type InstalledPack = {
+	fullName: string;
+	name: string;
+	author: string;
+	version: string;
+	nextVersion: string;
+	description: string;
+	websiteUrl: string;
+	readme: string;
+	changelog: string;
+	iconPath: string | null;
+	optionalMods: string[];
+	server: PackServerArgs;
+	rootFiles: string[];
 };
 
 export type PackServerArgs = {

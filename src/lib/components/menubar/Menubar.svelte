@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import Icon from '@iconify/svelte';
 	import { Menubar } from 'bits-ui';
 
@@ -167,6 +168,10 @@
 				{
 					text: m.menuBar_export_item_2(),
 					onclick: exportFile
+				},
+				{
+					text: '...modpack',
+					onclick: () => goto('/modpack')
 				}
 			]
 		},

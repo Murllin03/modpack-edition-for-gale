@@ -13,7 +13,8 @@ everywhere else.
 ## The easy way: the export page
 
 You don't need to edit anything by hand. In Gale: Modpack Edition, open the
-profile and go to **Export → Modpack**:
+profile and go to the export page: **Export → ...modpack** in the menu bar, or
+the box icon (**Export modpack**) in the left sidebar. There:
 
 - tick mods under **Optional mods**
 - fill in **Server name**, **Server address**, **Server Discord**, and
@@ -21,6 +22,34 @@ profile and go to **Export → Modpack**:
 
 Then click **Export** (makes a zip) or **Upload**. The app writes both keys
 for you, leaving out any field you left empty.
+
+### Updating a pack you already publish
+
+Keep a profile with the pack's last release installed. Update the mods you
+want to update, and install the extra mods players may add but **disable**
+them, so they stay out of the pack. Then open the export page and click
+**Fill in from (your pack)** at the top. It takes everything from the
+installed pack:
+
+- name, description, website, readme, changelog and icon
+- the next version number (1.0.13 becomes 1.0.14)
+- the optional mods and server details from its manifest
+- any other files the pack has at the top of its zip (a `required.yml`, say),
+  listed under **Other files in the pack**
+- the profile's disabled mods, added to **Allowed client mods**
+
+Click **Generate changelog for (version)** to add what changed since the
+installed release, check the page, and export.
+
+The Server page and optional mods use what's in a pack's zip when the app
+downloads it. So after you export, they won't show your changes in that same
+profile until the new version is published and installed.
+
+### Large packs
+
+Uploading a big pack (tens of MB) straight to Hexium or Thunderstore can take
+a few minutes on a slow connection; the app waits up to 15 minutes. If an
+upload fails anyway, use **Export** and upload the zip on the website.
 
 ## By hand
 

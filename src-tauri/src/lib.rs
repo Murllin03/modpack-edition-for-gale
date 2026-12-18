@@ -204,6 +204,7 @@ pub fn run() {
             profile::export::commands::export_pack,
             profile::export::commands::upload_pack,
             profile::export::commands::get_pack_args,
+            profile::export::commands::get_installed_packs,
             profile::export::commands::set_pack_args,
             profile::export::commands::generate_changelog,
             profile::export::commands::copy_dependency_strings,

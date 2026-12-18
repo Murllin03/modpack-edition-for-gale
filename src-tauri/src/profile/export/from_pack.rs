@@ -1,0 +1,230 @@
+//! Modpack Edition: filling the export page from a modpack that's installed
+//! in the profile.
+//!
+//! A server admin who maintains a pack keeps a profile with the pack's last
+//! release installed, updates mods in it, and exports the next version. The
+//! installed pack's folder already holds everything the export page asks
+//! for: its manifest (name, description, website, optional mods, server), its
+//! README, CHANGELOG and icon, plus any other files the pack ships at its
+//! top level (which a re-export has to keep).
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+use tracing::warn;
+
+use super::modpack::ServerArgs;
+use crate::{
+    profile::Profile,
+    thunderstore::{BorrowedMod, Thunderstore},
+};
+
+/// What the export page can take from an installed modpack.
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledPack {
+    /// `Owner-Name`
+    pub full_name: String,
+    pub name: String,
+    pub author: String,
+    pub version: String,
+    /// `version` with the patch number bumped, for the next release.
+    pub next_version: String,
+    pub description: String,
+    pub website_url: String,
+    pub readme: String,
+    pub changelog: String,
+    pub icon_path: Option<PathBuf>,
+    pub optional_mods: Vec<String>,
+    pub server: ServerArgs,
+    /// The pack's other top-level files (not the manifest, README, CHANGELOG
+    /// or icon), which an export has to include again.
+    pub root_files: Vec<PathBuf>,
+}
+
+#[derive(Deserialize, Default)]
+struct Manifest {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    website_url: String,
+    #[serde(default)]
+    optional_dependencies: Vec<String>,
+    #[serde(default)]
+    server: Option<ManifestServer>,
+}
+
+#[derive(Deserialize, Default)]
+struct ManifestServer {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    address: String,
+    #[serde(default)]
+    discord: String,
+    #[serde(default)]
+    allowed_client_mods: Vec<String>,
+    #[serde(default)]
+    blocked_client_mods: Vec<String>,
+}
+
+/// Files the export writes itself.
+const GENERATED: &[&str] = &["manifest.json", "readme.md", "changelog.md", "icon.png"];
+
+impl Profile {
+    /// The modpacks installed for their own sake (not inside another pack),
+    /// in profile order, that the export page can be filled from.
+    pub fn installed_packs(&self, thunderstore: &Thunderstore) -> Vec<InstalledPack> {
+        self.top_packs(thunderstore)
+            .into_iter()
+            .filter_map(|pack| match read_pack(&self.path, pack) {
+                Ok(info) => Some(info),
+                Err(err) => {
+                    warn!(pack = %pack.ident(), "can't read installed modpack: {err:#}");
+                    None
+                }
+            })
+            .collect()
+    }
+}
+
+fn read_pack(profile_dir: &Path, pack: BorrowedMod<'_>) -> eyre::Result<InstalledPack> {
+    let ident = pack.ident();
+    let dir = find_pack_dir(profile_dir, ident.full_name())
+        .ok_or_else(|| eyre::eyre!("no folder with its manifest.json in the profile"))?;
+
+    let text = fs::read_to_string(dir.join("manifest.json"))?;
+    let manifest: Manifest = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+    let server = manifest.server.unwrap_or_default();
+
+    let mut readme = String::new();
+    let mut changelog = String::new();
+    let mut icon_path = None;
+    let mut root_files = Vec::new();
+
+    let mut entries: Vec<_> = fs::read_dir(&dir)?
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+
+    for path in entries {
+        let file_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+
+        match file_name.as_str() {
+            "readme.md" => readme = read_text(&path),
+            "changelog.md" => changelog = read_text(&path),
+            "icon.png" => icon_path = Some(path),
+            name if GENERATED.contains(&name) => {}
+            _ => root_files.push(path),
+        }
+    }
+
+    let version = ident.version().to_owned();
+
+    Ok(InstalledPack {
+        full_name: ident.full_name().to_owned(),
+        name: if manifest.name.is_empty() {
+            ident.name().to_owned()
+        } else {
+            manifest.name
+        },
+        author: ident.owner().to_owned(),
+        next_version: next_version(&version),
+        version,
+        description: manifest.description,
+        website_url: manifest.website_url,
+        readme,
+        changelog,
+        icon_path,
+        optional_mods: manifest.optional_dependencies,
+        server: ServerArgs {
+            name: server.name,
+            address: server.address,
+            discord: server.discord,
+            allowed_client_mods: server.allowed_client_mods,
+            blocked_client_mods: server.blocked_client_mods,
+        },
+        root_files,
+    })
+}
+
+/// The installed copy of a package: a folder named `Owner-Name` holding its
+/// manifest.json (for BepInEx, `BepInEx/plugins/Owner-Name`).
+fn find_pack_dir(profile_dir: &Path, full_name: &str) -> Option<PathBuf> {
+    walkdir::WalkDir::new(profile_dir)
+        .max_depth(4)
+        .into_iter()
+        .filter_map(|entry| entry.ok())
+        .find(|entry| {
+            entry.file_type().is_dir()
+                && entry.file_name().to_string_lossy().eq_ignore_ascii_case(full_name)
+                && entry.path().join("manifest.json").is_file()
+        })
+        .map(|entry| entry.into_path())
+}
+
+/// Text with Windows line endings (and a BOM) normalised, so the changelog
+/// generator finds its headings.
+fn read_text(path: &Path) -> String {
+    fs::read_to_string(path)
+        .map(|text| text.trim_start_matches('\u{feff}').replace("\r\n", "\n"))
+        .unwrap_or_default()
+}
+
+fn next_version(version: &str) -> String {
+    match semver::Version::parse(version) {
+        Ok(mut version) => {
+            version.patch += 1;
+            version.pre = semver::Prerelease::EMPTY;
+            version.build = semver::BuildMetadata::EMPTY;
+            version.to_string()
+        }
+        Err(_) => version.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bumps_patch() {
+        assert_eq!(next_version("1.0.13"), "1.0.14");
+        assert_eq!(next_version("2.3.9"), "2.3.10");
+        assert_eq!(next_version("nonsense"), "nonsense");
+    }
+
+    #[test]
+    fn finds_pack_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let pack = dir.path().join("BepInEx/plugins/Owner-Pack");
+        fs::create_dir_all(&pack).unwrap();
+        assert!(find_pack_dir(dir.path(), "Owner-Pack").is_none());
+
+        fs::write(pack.join("manifest.json"), "{}").unwrap();
+        assert_eq!(find_pack_dir(dir.path(), "owner-pack"), Some(pack));
+    }
+
+    #[test]
+    fn reads_server_keys() {
+        let manifest: Manifest = serde_json::from_str(
+            r#"{"name":"P","optional_dependencies":["A-B"],
+                "server":{"address":"203.0.113.5:2456","allowed_client_mods":["C-D"]}}"#,
+        )
+        .unwrap();
+        let server = manifest.server.unwrap();
+        assert_eq!(manifest.optional_dependencies, ["A-B"]);
+        assert_eq!(server.address, "203.0.113.5:2456");
+        assert_eq!(server.allowed_client_mods, ["C-D"]);
+    }
+}

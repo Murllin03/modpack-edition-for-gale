@@ -112,7 +112,24 @@ pub(super) fn generate_latest(
 
     let latest_snapshot = match latest_snapshot {
         Some(snapshot) => snapshot,
-        None => bail!("no previous version found to compare against"),
+        // Modpack Edition: the profile hasn't exported this pack before, but
+        // has its last release installed: compare against what that pins.
+        None => {
+            let packs = profile.top_packs(thunderstore);
+            if packs.is_empty() {
+                bail!(
+                    "no previous version found to compare against: export once first, \
+                     or install the pack's last release in this profile"
+                );
+            }
+
+            packs
+                .into_iter()
+                .flat_map(|pack| Profile::modpack_pins(pack, thunderstore))
+                .filter(|pin| !pin.package.is_modpack())
+                .map(ModId::from)
+                .collect()
+        }
     };
 
     let old_mods = borrow_mods(latest_snapshot, thunderstore);

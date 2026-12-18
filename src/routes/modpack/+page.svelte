@@ -10,7 +10,13 @@
 	import ApiKeyDialog from '$lib/components/dialogs/ApiKeyDialog.svelte';
 
 	import * as api from '$lib/api';
-	import { Backend, type ModpackArgs, type PackMod, type UploadSubmissionResult } from '$lib/types';
+	import {
+		Backend,
+		type InstalledPack,
+		type ModpackArgs,
+		type PackMod,
+		type UploadSubmissionResult
+	} from '$lib/types';
 	import { open } from '@tauri-apps/plugin-dialog';
 
 	import Dialog from '$lib/components/ui/Dialog.svelte';
@@ -58,6 +64,50 @@
 	let serverDiscord = $state('');
 	let allowedClientMods = $state('');
 	let blockedClientMods = $state('');
+
+	// Modpack Edition: other files at the top of the zip, and the installed
+	// packs the page can be filled from
+	let rootFiles: string[] = $state([]);
+	let installedPacks: InstalledPack[] = $state([]);
+
+	const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+	// disabled mods are kept in the profile but left out of the pack: for a
+	// server admin, those are the extra mods players may add
+	let disabledMods = $derived(packMods.filter((mod) => !mod.enabled).map((mod) => mod.fullName));
+
+	function addToAllowed(names: string[]) {
+		const lines = fromLines(allowedClientMods);
+		const have = new Set(lines.map((line) => line.toLowerCase()));
+		const added = names.filter((name) => !have.has(name.toLowerCase()));
+		allowedClientMods = toLines([...lines, ...added]);
+		return added.length;
+	}
+
+	function addDisabledToAllowed() {
+		addToAllowed(disabledMods);
+		saveArgs();
+	}
+
+	function fillFrom(pack: InstalledPack) {
+		name = pack.name;
+		author = pack.author;
+		if (pack.description) description = pack.description;
+		websiteUrl = pack.websiteUrl;
+		versionNumber = pack.nextVersion;
+		if (pack.readme) readme = pack.readme;
+		if (pack.changelog) changelog = pack.changelog;
+		if (pack.iconPath) iconPath = pack.iconPath;
+		optionalMods = [...pack.optionalMods];
+		serverName = pack.server.name;
+		serverAddress = pack.server.address;
+		serverDiscord = pack.server.discord;
+		allowedClientMods = toLines(pack.server.allowedClientMods);
+		blockedClientMods = toLines(pack.server.blockedClientMods);
+		addToAllowed(disabledMods);
+		rootFiles = [...pack.rootFiles];
+		saveArgs();
+	}
 
 	const toLines = (list: string[] | undefined) => (list ?? []).join('\n');
 	const fromLines = (text: string) =>
@@ -152,8 +202,10 @@
 		serverDiscord = args.server?.discord ?? '';
 		allowedClientMods = toLines(args.server?.allowedClientMods);
 		blockedClientMods = toLines(args.server?.blockedClientMods);
+		rootFiles = args.rootFiles ?? [];
 		packMods = info.mods;
 		hexiumExclusive = info.hexiumExclusive;
+		installedPacks = await api.profile.export.getInstalledPacks().catch(() => []);
 
 		loading = null;
 	}
@@ -254,7 +306,8 @@
 				discord: serverDiscord,
 				allowedClientMods: fromLines(allowedClientMods),
 				blockedClientMods: fromLines(blockedClientMods)
-			}
+			},
+			rootFiles
 		};
 	}
 
@@ -305,6 +358,28 @@
 			{loading}
 		</div>
 	{:else}
+		{#if installedPacks.length > 0}
+			<!-- Modpack Edition: start the next release from an installed pack -->
+			<div
+				class="border-primary-500 bg-primary-800/40 text-primary-200 mb-2 rounded-lg border px-4 py-3"
+			>
+				<div class="text-primary-100 font-semibold">Updating a modpack?</div>
+				<p class="text-sm">
+					Fill in this page from a modpack installed in this profile: its name, description, readme,
+					changelog, icon, optional mods, server details and any other files it ships. The version
+					is set to the next one, and the profile's disabled mods are added to Allowed client mods.
+				</p>
+				<div class="mt-2 flex flex-wrap gap-2">
+					{#each installedPacks as pack (pack.fullName)}
+						<Button color="accent" icon="mdi:file-import" onclick={() => fillFrom(pack)}>
+							Fill in from {pack.name.replace(/_/g, ' ')}
+							{pack.version}
+						</Button>
+					{/each}
+				</div>
+			</div>
+		{/if}
+
 		<FormField
 			label={m.modpack_name_title()}
 			description={m.modpack_name_description({ backend })}
@@ -545,9 +620,17 @@
 			<ResizableInputField
 				onchange={saveArgs}
 				bind:value={allowedClientMods}
-				placeholder="Owner-ModName"
+				placeholder="ModAuthor-ModName"
 				mono={true}
 			/>
+
+			{#if disabledMods.length > 0}
+				<Button color="primary" icon="mdi:playlist-plus" onclick={addDisabledToAllowed}>
+					Add this profile's {disabledMods.length} disabled mod{disabledMods.length === 1
+						? ''
+						: 's'}
+				</Button>
+			{/if}
 		</FormField>
 
 		<FormField
@@ -557,7 +640,7 @@
 			<ResizableInputField
 				onchange={saveArgs}
 				bind:value={blockedClientMods}
-				placeholder="JereKuusela-Server_devcommands"
+				placeholder="ModAuthor-ModName"
 				mono={true}
 			/>
 		</FormField>
@@ -589,6 +672,31 @@
 				}}
 			/>
 		</FormField>
+
+		{#if rootFiles.length > 0}
+			<FormField
+				label="Other files in the pack ({rootFiles.length})"
+				description="Written at the top of the zip, next to the manifest, as the installed pack had them. Remove any the new version shouldn't include."
+			>
+				<div class="mt-1 flex flex-col gap-1">
+					{#each rootFiles as file (file)}
+						<div class="text-primary-200 flex items-center gap-2 font-mono text-sm">
+							<span class="grow truncate" title={file}>{fileName(file)}</span>
+							<Button
+								color="primary"
+								icon="mdi:close"
+								onclick={() => {
+									rootFiles = rootFiles.filter((other) => other !== file);
+									saveArgs();
+								}}
+							>
+								Remove
+							</Button>
+						</div>
+					{/each}
+				</div>
+			</FormField>
+		{/if}
 
 		<div class="text-primary-700 dark:text-primary-200 mt-1 flex items-center">
 			<span class="max-w-96 grow">{m.modpack_NSFW_title()}</span>

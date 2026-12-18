@@ -263,6 +263,7 @@ impl From<legacy::ModpackArgs> for ModpackArgs {
             backend: Backend::Thunderstore,
             optional_mods: Vec::new(),
             server: Default::default(),
+            root_files: Vec::new(),
         }
     }
 }

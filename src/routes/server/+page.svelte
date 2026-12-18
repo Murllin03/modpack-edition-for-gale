@@ -321,6 +321,24 @@
 							{#if blocked.length === 0 && unlisted.length === 0}
 								<p class="text-sm">No extra mods the server would refuse.</p>
 							{/if}
+							{#if pack.server?.allowedClientMods.length}
+								{@const installed = new Set(allowed.map((mod) => mod.fullName.toLowerCase()))}
+								<details class="mt-1 text-sm">
+									<summary class="cursor-pointer">
+										Extra mods this server allows ({pack.server.allowedClientMods.length})
+									</summary>
+									<ul class="mt-1 ml-5 list-disc">
+										{#each pack.server.allowedClientMods as name (name)}
+											<li>
+												<span class="font-mono">{name}</span>
+												{#if installed.has(name.toLowerCase())}
+													<span class="text-green-700 dark:text-green-400">(installed)</span>
+												{/if}
+											</li>
+										{/each}
+									</ul>
+								</details>
+							{/if}
 						{:else if !pack.server}
 							<p class="text-primary-500 dark:text-primary-400 text-sm">
 								This modpack doesn't name its server yet, so there's no live status or check of

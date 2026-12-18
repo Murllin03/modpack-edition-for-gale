@@ -4,12 +4,14 @@ import type {
 	ExportFile,
 	ModpackArgs,
 	ModpackInfo,
-	UploadSubmissionResult
+	UploadSubmissionResult,
+	InstalledPack
 } from '$lib/types';
 
 export const code = () => invoke<ExportCodeResult>('export_code');
 export const file = (dir: string) => invoke('export_file', { dir });
 export const getPackArgs = () => invoke<ModpackInfo>('get_pack_args');
+export const getInstalledPacks = () => invoke<InstalledPack[]>('get_installed_packs');
 export const setPackArgs = (args: ModpackArgs) => invoke('set_pack_args', { args });
 export const exportPack = (dir: string, args: ModpackArgs) => invoke('export_pack', { dir, args });
 export const uploadPack = (args: ModpackArgs) =>

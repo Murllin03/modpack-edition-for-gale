@@ -14,6 +14,7 @@ use tracing::{debug, info, warn};
 
 use super::{
     changelog,
+    from_pack::InstalledPack,
     modpack::{self, ModpackArgs},
 };
 use crate::{
@@ -116,6 +117,16 @@ pub fn get_pack_args(app: AppHandle) -> Result<Option<ModpackInfo>> {
         hexium_exclusive,
         mods,
     }))
+}
+
+/// Modpack Edition: the modpacks installed in the active profile that the
+/// export page can be filled from (see [`super::from_pack`]).
+#[command]
+pub fn get_installed_packs(app: AppHandle) -> Result<Vec<InstalledPack>> {
+    let manager = app.lock_manager();
+    let thunderstore = app.lock_thunderstore();
+
+    Ok(manager.active_profile().installed_packs(&thunderstore))
 }
 
 #[command]
