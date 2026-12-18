@@ -1,6 +1,6 @@
 {
 	"productName": "Gale - Modpack Edition",
-	"version": "1.24.0-modpack.4",
+	"version": "1.24.0-modpack.5",
 	"identifier": "com.modpackedition.gale",
 	"build": {
 		"beforeBuildCommand": "pnpm run build",
