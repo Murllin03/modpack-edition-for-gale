@@ -87,7 +87,7 @@ To add the keys to a pack made some other way:
   ],
   "server": {
     "name": "My Valheim Server",
-    "address": "203.0.113.5:2456",
+    "address": "SERVER_IP:PORT",
     "discord": "https://discord.gg/your-invite",
     "allowed_client_mods": ["Azumatt-Minimal_UI"],
     "blocked_client_mods": ["JereKuusela-Server_devcommands"]

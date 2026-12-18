@@ -23,7 +23,7 @@ field is optional. Other mod managers ignore the extra key.
 ```json
 "server": {
   "name": "Example Server",
-  "address": "203.0.113.5:2456",
+  "address": "SERVER_IP:PORT",
   "discord": "https://discord.gg/your-invite",
   "allowed_client_mods": ["Azumatt-Where_You_At", "MSchmoecker-VNEI"],
   "blocked_client_mods": ["JereKuusela-Server_devcommands"]

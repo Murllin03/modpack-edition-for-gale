@@ -636,7 +636,7 @@
 			<InputField
 				onchange={saveArgs}
 				bind:value={serverAddress}
-				placeholder="203.0.113.5:2456"
+				placeholder="Server IP:Port"
 				pattern="^[^\s:]+:\d+$"
 				class="w-full"
 			/>

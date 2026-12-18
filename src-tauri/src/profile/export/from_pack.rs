@@ -100,7 +100,22 @@ fn read_pack(profile_dir: &Path, pack: BorrowedMod<'_>) -> eyre::Result<Installe
 
     let text = fs::read_to_string(dir.join("manifest.json"))?;
     let manifest: Manifest = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
-    let server = manifest.server.unwrap_or_default();
+    let mut server = manifest.server.unwrap_or_default();
+
+    // packs for sighsorry's ServerManager already name their server in its
+    // client config; use that when the manifest doesn't
+    if server.address.is_empty() || server.name.is_empty() {
+        let config = profile_dir.join("BepInEx/config/sighsorry.ServerManager.cfg");
+        if let Ok(text) = fs::read_to_string(&config) {
+            let (address, name) = server_manager_settings(&text);
+            if server.address.is_empty() {
+                server.address = address.unwrap_or_default();
+            }
+            if server.name.is_empty() {
+                server.name = name.unwrap_or_default();
+            }
+        }
+    }
 
     let mut readme = String::new();
     let mut changelog = String::new();
@@ -156,6 +171,38 @@ fn read_pack(profile_dir: &Path, pack: BorrowedMod<'_>) -> eyre::Result<Installe
         },
         root_files,
     })
+}
+
+/// The server address and button text from ServerManager's client config
+/// (`Server Address = host:port`, `Server Button Text = ...`). A Steam host
+/// (`steam:<id>`) isn't an address the Server page can query, so it's left out.
+fn server_manager_settings(config: &str) -> (Option<String>, Option<String>) {
+    let mut address = None;
+    let mut name = None;
+
+    for line in config.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+
+        match key.trim() {
+            "Server Address" if !value.to_lowercase().starts_with("steam:") => {
+                address = Some(if value.contains(':') {
+                    value.to_owned()
+                } else {
+                    format!("{value}:2456")
+                });
+            }
+            "Server Button Text" => name = Some(value.to_owned()),
+            _ => {}
+        }
+    }
+
+    (address, name)
 }
 
 /// The installed copy of a package: a folder named `Owner-Name` holding its
@@ -253,6 +300,25 @@ mod tests {
         let readme = source.path().join("README.md");
         fs::write(&readme, "x").unwrap();
         assert!(stage_files(&[readme], &dir).is_err());
+    }
+
+    #[test]
+    fn reads_server_manager_config() {
+        let config = "[1 - Client]\n## comment = not this\n# Default value: \n\
+                      Server Address = 203.0.113.5:2456\nServer Password = x\n\
+                      Server Button Text = My Server\n";
+        assert_eq!(
+            server_manager_settings(config),
+            (Some("203.0.113.5:2456".into()), Some("My Server".into()))
+        );
+
+        let (address, _) = server_manager_settings("Server Address = example.com\n");
+        assert_eq!(address.as_deref(), Some("example.com:2456"));
+
+        let (address, _) = server_manager_settings("Server Address = steam:7656119\n");
+        assert_eq!(address, None);
+
+        assert_eq!(server_manager_settings("Server Address = \n"), (None, None));
     }
 
     #[test]
