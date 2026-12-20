@@ -1,0 +1,4 @@
+- **Admin-only mods.** On the export page, tick **Admin** for mods only the server's admins need (e.g. Server devcommands, Upgrade World, World Edit Commands). They're left out of the pack and listed in the manifest under `admin_mods` with their versions.
+- **Install admin mods.** Right-click a modpack → **Install admin mods** installs the listed admin mods at the pack's versions. Updates of the pack keep them and move them to the new listed versions.
+- **Approved by the server.** The Optional mods panel now lists mods the server allows (`allowed_client_mods`) that you don't have yet, with **Add** and **Add all**.
+- The server compatibility check no longer counts a pack's admin mods as extra mods.
