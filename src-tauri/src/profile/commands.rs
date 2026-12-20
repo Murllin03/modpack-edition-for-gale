@@ -182,6 +182,10 @@ pub struct ProfileQuery {
     unknown_mods: Vec<Dependant>,
     /// Modpack Edition: optional modpack mods that aren't installed.
     optional_available: Vec<FrontendOptionalMod>,
+    /// Modpack Edition: mods the packs' servers accept that aren't
+    /// installed, and the entries that couldn't be found.
+    approved_available: Vec<FrontendOptionalMod>,
+    approved_missing: Vec<String>,
     /// Modpack Edition: the installed modpacks (not nested ones) in priority
     /// order: where several include a mod, the first one's version is used.
     modpack_order: Vec<Uuid>,
@@ -211,6 +215,14 @@ pub fn query_profile(args: QueryModsArgs, app: AppHandle) -> Result<ProfileQuery
         .map(|(pin, pack_name)| FrontendOptionalMod {
             pack_name,
             data: FrontendMod::from(pin),
+        })
+        .collect();
+    let (approved, approved_missing) = profile.approved_available(&thunderstore, &data_dir);
+    let approved_available = approved
+        .into_iter()
+        .map(|(found, pack_name)| FrontendOptionalMod {
+            pack_name,
+            data: FrontendMod::from(found),
         })
         .collect();
     let total_mod_count = profile.mods.len();
@@ -253,6 +265,8 @@ pub fn query_profile(args: QueryModsArgs, app: AppHandle) -> Result<ProfileQuery
         updates,
         unknown_mods,
         optional_available,
+        approved_available,
+        approved_missing,
         modpack_order,
     })
 }

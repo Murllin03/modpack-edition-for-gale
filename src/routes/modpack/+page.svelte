@@ -79,6 +79,7 @@
 
 	// Modpack Edition: mods players may leave out (`Owner-Name`, any case)
 	let optionalMods: string[] = $state([]);
+	let adminMods: string[] = $state([]);
 	let packMods: PackMod[] = $state([]);
 	let optionalSearch = $state('');
 
@@ -130,6 +131,7 @@
 		if (pack.changelog) setChangelog(pack.changelog);
 		if (pack.iconPath) iconPath = pack.iconPath;
 		optionalMods = [...pack.optionalMods];
+		adminMods = [...(pack.adminMods ?? [])];
 		serverName = pack.server.name;
 		serverAddress = pack.server.address;
 		serverDiscord = pack.server.discord;
@@ -188,9 +190,25 @@
 
 	let optionalCount = $derived(packedMods.filter(isOptional).length);
 
+	const isAdmin = (mod: PackMod) =>
+		adminMods.some((name) => name.toLowerCase() === mod.fullName.toLowerCase());
+	let adminCount = $derived(packMods.filter(isAdmin).length);
+
+	const without = (list: string[], mod: PackMod) =>
+		list.filter((name) => name.toLowerCase() !== mod.fullName.toLowerCase());
+
+	// a mod is optional or admin only, not both
 	function setOptional(mod: PackMod, optional: boolean) {
-		const rest = optionalMods.filter((name) => name.toLowerCase() !== mod.fullName.toLowerCase());
-		optionalMods = optional ? [...rest, mod.fullName] : rest;
+		optionalMods = optional
+			? [...without(optionalMods, mod), mod.fullName]
+			: without(optionalMods, mod);
+		if (optional) adminMods = without(adminMods, mod);
+		saveArgs();
+	}
+
+	function setAdmin(mod: PackMod, admin: boolean) {
+		adminMods = admin ? [...without(adminMods, mod), mod.fullName] : without(adminMods, mod);
+		if (admin) optionalMods = without(optionalMods, mod);
 		saveArgs();
 	}
 
@@ -247,6 +265,7 @@
 		includeFiles = new SvelteMap(Object.entries(args.includeFileMap));
 		backend = args.backend;
 		optionalMods = args.optionalMods ?? [];
+		adminMods = args.adminMods ?? [];
 		serverName = args.server?.name ?? '';
 		serverAddress = args.server?.address ?? '';
 		serverDiscord = args.server?.discord ?? '';
@@ -381,6 +400,7 @@
 			categories: selectedCategories,
 			backend,
 			optionalMods,
+			adminMods,
 			server: {
 				name: serverName,
 				address: serverAddress,
@@ -659,10 +679,16 @@
 
 		<!-- Modpack Edition: the manifest's optional_dependencies -->
 		<FormField
-			label="Optional mods ({optionalCount}/{packedMods.length})"
-			description="Mods players may leave out. They're still installed with the pack, but shown in their own section, where players can remove them; a removed one stays out when the pack updates. Other mod managers install them as usual. For mods that aren't in the pack but the server accepts, use Allowed client mods below."
+			label="Optional and admin mods ({optionalCount} optional, {adminCount} admin)"
+			description="Optional: players may leave the mod out. It's still installed with the pack, but shown in its own section, where players can remove it; a removed one stays out when the pack updates. Other mod managers install them as usual. Admin: only the server's admins need it. It's left out of the pack and listed with its installed version; admins install these from the pack's right-click menu, Install admin mods. For mods that aren't in the pack but the server accepts, use Allowed client mods below."
 		>
 			<InputField bind:value={optionalSearch} class="mt-2 w-full" placeholder="Filter mods..." />
+			<div
+				class="text-primary-500 dark:text-primary-400 mt-2 flex justify-end gap-3 px-3 text-xs font-semibold"
+			>
+				<span class="w-14 text-center">Optional</span>
+				<span class="w-14 text-center">Admin</span>
+			</div>
 
 			<div
 				class="border-primary-300 dark:border-primary-600 mt-2 max-h-72 overflow-y-auto rounded-lg border"
@@ -678,11 +704,20 @@
 							</div>
 						</div>
 
-						<Checkbox
-							size="sm"
-							checked={isOptional(mod)}
-							onCheckedChange={(value) => setOptional(mod, value)}
-						/>
+						<div class="flex w-14 justify-center">
+							<Checkbox
+								size="sm"
+								checked={isOptional(mod)}
+								onCheckedChange={(value) => setOptional(mod, value)}
+							/>
+						</div>
+						<div class="flex w-14 justify-center">
+							<Checkbox
+								size="sm"
+								checked={isAdmin(mod)}
+								onCheckedChange={(value) => setAdmin(mod, value)}
+							/>
+						</div>
 					</div>
 				{:else}
 					<div class="text-primary-500 dark:text-primary-400 px-3 py-2 text-sm">

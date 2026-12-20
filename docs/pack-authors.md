@@ -1,13 +1,14 @@
 # Making a modpack for Gale: Modpack Edition
 
-Gale: Modpack Edition reads two extra keys from a modpack's `manifest.json`:
+Gale: Modpack Edition reads three extra keys from a modpack's `manifest.json`:
 
 - `optional_dependencies`: mods players may leave out
+- `admin_mods`: mods only the server's admins need, kept out of the pack
 - `server`: the game server the pack is for, which the **Server** page and
   the pre-launch check use
 
 Other mod managers (official Gale, r2modman, Thunderstore Mod Manager)
-ignore both keys, so a pack that uses them still installs normally
+ignore these keys, so a pack that uses them still installs normally
 everywhere else.
 
 ## The easy way: the export page
@@ -16,7 +17,8 @@ You don't need to edit anything by hand. In Gale: Modpack Edition, open the
 profile and go to the export page: **Export → ...modpack** in the menu bar, or
 the box icon (**Export modpack**) in the left sidebar. There:
 
-- tick mods under **Optional mods**
+- tick mods under **Optional and admin mods**: **Optional** for mods players
+  may leave out, **Admin** for mods only admins need
 - fill in **Server name**, **Server address**, **Server Discord**, and
   optionally **Allowed client mods** and **Blocked client mods**
 
@@ -113,6 +115,36 @@ updates or is resynced.
 - When a profile has more than one pack, a mod counts as optional only if
   every pack that includes it marks it optional.
 
+### `admin_mods`
+
+Mods only the server's admins need: server commands, world editing, admin
+building tools. They're **not** in `dependencies`, so players never download
+them and the pack stays smaller.
+
+```json
+"admin_mods": ["JereKuusela-Server_devcommands-1.94.0", "Azumatt-InfinityHammer-1.4.0"]
+```
+
+- Write each mod **with** its version, `Owner-Name-1.2.3`, so every admin
+  gets the same one. `Owner-Name` alone means the newest version.
+- Don't also list them in `dependencies`.
+- The export page writes this for you: tick **Admin**, and it lists the
+  version installed in the profile you export from.
+
+Admins right-click the pack in the mod list and choose **Install admin mods**.
+It lists each one with what the profile has, and installs the missing ones (or
+the ones at another version) at the listed versions, with their dependencies.
+When the pack updates, admin mods the profile has are moved to the versions
+the new release lists, and a mod the pack moved from `dependencies` to
+`admin_mods` isn't removed.
+
+The list is in the manifest, so anyone can read it and install them; the menu
+item is there for everyone with the pack. What an admin mod lets someone do is
+still up to the server (ServerManager, admin lists), not the app.
+
+An admin mod players may also use, like Infinity Hammer, can be in both
+`admin_mods` and the server's `allowed_client_mods`.
+
 ### `server`
 
 Every field is optional; leave out the ones you don't need.
@@ -122,7 +154,7 @@ Every field is optional; leave out the ones you don't need.
 | `name` | Shown as the heading on the Server page. |
 | `address` | The address players join with, as `host:port` (the game port, often 2456). The app asks the server for its status on the **next port up** (2457 here), Valheim's query port, and shows whether it's online, players online, ping and the game version. That port must be reachable; most server hosts open it by default. |
 | `discord` | An invite link, shown as a Discord button. |
-| `allowed_client_mods` | Mods **not in the pack** that players may add themselves, because the server accepts them. Their own dependencies count as allowed too. A player with an extra mod that's not on this list is warned before launch. |
+| `allowed_client_mods` | Mods **not in the pack** that players may add themselves, because the server accepts them. Their own dependencies count as allowed too. A player with an extra mod that's not on this list is warned before launch. The mod list offers them under **Approved by the server**, in the Optional mods panel, with **Add** and **Add all** buttons (newest version). |
 | `blocked_client_mods` | Mods the server refuses. A player who has one is warned before launch. |
 
 Both lists use `Owner-Name` without a version, like `optional_dependencies`.
@@ -159,11 +191,12 @@ These come from files every pack already has, so there's nothing to add:
 ## When players get the changes
 
 The app reads `optional_dependencies` and `server` when a pack version is
-downloaded, so changes reach players when they update to the new pack
+downloaded (`admin_mods` from the saved copy of the pack), so changes reach players when they update to the new pack
 version. The changelog and known issues are read fresh each time the Server
 page opens.
 
 ## Where it works
 
-Hexium keeps both keys in the packages it serves (tested). Thunderstore
+Hexium keeps `optional_dependencies` and `server` in the packages it serves
+(tested); `admin_mods` hasn't been tested on Hexium yet. Thunderstore
 hasn't been tested yet.

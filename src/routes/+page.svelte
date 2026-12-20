@@ -43,6 +43,7 @@
 	import { pushInfoToast } from '$lib/toast';
 	import * as modpackUpdates from '$lib/state/modpackRemovals.svelte';
 	import OptionalModsPanel from '$lib/components/mod-list/OptionalModsPanel.svelte';
+	import AdminModsDialog from '$lib/components/dialogs/AdminModsDialog.svelte';
 
 	const sortOptions: SortBy[] = [
 		'custom',
@@ -101,6 +102,12 @@
 			showFor: (mod, profileLocked) => isModpack(mod) && !profileLocked
 		},
 		{
+			label: 'Install admin mods',
+			icon: 'mdi:shield-account',
+			onclick: (mod) => (adminDialogPack = mod),
+			showFor: (mod, profileLocked) => isModpack(mod) && !profileLocked
+		},
+		{
 			label: m.page_modContextItem_resumeUpdates(),
 			icon: 'mdi:bell',
 			onclick: resumeUpdates,
@@ -135,6 +142,9 @@
 	// main list only holds required ones
 	let optionalItems: ListItem[] = $state([]);
 	let optionalAvailable: OptionalMod[] = $state([]);
+	let approvedAvailable: OptionalMod[] = $state([]);
+	let approvedMissing: string[] = $state([]);
+	let adminDialogPack: ProfileMod | null = $state(null);
 	// uuids of every listed mod in display order, optional ones included,
 	// so reordering the main list can step over the optional mods it hides
 	let fullOrder: string[] = [];
@@ -192,6 +202,8 @@
 				.filter((mod) => mod.optional)
 				.map((mod) => ({ type: 'mod', mod }));
 			optionalAvailable = filterAvailable(result.optionalAvailable ?? []);
+			approvedAvailable = filterAvailable(result.approvedAvailable ?? []);
+			approvedMissing = result.approvedMissing ?? [];
 			fullOrder = result.mods.map((mod) => mod.data.uuid);
 			totalModCount = result.totalModCount;
 			unknownMods = result.unknownMods;
@@ -401,7 +413,7 @@
 			/>
 		{/if}
 
-		{#if mods.length === 0 && optionalAvailable.length === 0 && hasRefreshed}
+		{#if mods.length === 0 && optionalAvailable.length === 0 && approvedAvailable.length === 0 && hasRefreshed}
 			{#if totalModCount === 0}
 				<HelpCard icon="ph:ghost" title={m.page_modList_noMods_1()}>
 					<a
@@ -433,6 +445,8 @@
 				ontoggle={toggleMod}
 				onselect={selectMod}
 				onadd={addOptional}
+				approved={approvedAvailable}
+				{approvedMissing}
 			/>
 
 			<ReorderableList bind:items {onmove} {reorderable} group={isModpack}>
@@ -536,6 +550,8 @@
 	onCancel={refresh}
 	positive
 />
+
+<AdminModsDialog bind:pack={adminDialogPack} ondone={refresh} />
 
 <ForeignDownloadDialog
 	bind:open={foreignDownloadDialogOpen}

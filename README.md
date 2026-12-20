@@ -36,6 +36,7 @@ Open the export page from **File → Export → ...modpack** and click **Fill in
 - name, description, readme, changelog and icon, plus the next version number
 - the optional mods, and the server name, address and Discord
 - the pack's other files (a `required.yml`, say), which you can open, edit or remove right on the page
+- the mods marked **Optional** or **Admin**. Admin mods are left out of the pack and listed with their versions as `admin_mods`; admins install them from the pack's right-click menu, **Install admin mods**, and they stay at the pack's versions when it updates
 - the pack's **FAQ** entries: Hexium builds a pack page's FAQ tab from a `faq` folder in the zip, and **Add FAQ files** adds new ones
 
 **Generate changelog** lists what changed since the installed release, and **Undo** takes it back.

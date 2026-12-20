@@ -88,6 +88,11 @@ pub struct ModpackArgs {
     /// [`crate::profile::optional`]).
     #[serde(default)]
     pub optional_mods: Vec<String>,
+    /// Modpack Edition: `Owner-Name` of mods only the pack's admins need.
+    /// They're left out of `dependencies` and listed with their installed
+    /// versions as `admin_mods` (see [`crate::profile::admin`]).
+    #[serde(default)]
+    pub admin_mods: Vec<String>,
     /// Modpack Edition: the game server the pack is for, written to the
     /// manifest as `server` (see [`crate::profile::pack_server`]).
     #[serde(default)]
@@ -160,12 +165,26 @@ impl Profile {
     ) -> impl Iterator<Item = &'a ModId> + 'a {
         self.thunderstore_mods()
             .filter(move |(_, enabled)| args.include_disabled || *enabled)
+            // Modpack Edition: admin mods are listed apart (see `admin_to_pack`)
+            .filter(move |(ts_mod, _)| !is_admin(args, ts_mod.ident.full_name()))
             .map(|(ts_mod, _)| &ts_mod.id)
             .filter(move |id| {
                 // keep mods that can't be looked up, so the export reports them
                 !id.borrow(thunderstore)
                     .is_ok_and(|borrowed| borrowed.package.is_modpack())
             })
+    }
+
+    /// Modpack Edition: the installed versions (`Owner-Name-1.2.3`) of the
+    /// mods marked admin only, for the manifest's `admin_mods`. Disabled ones
+    /// count too: admins may keep them off while testing.
+    pub(super) fn admin_to_pack(&self, args: &ModpackArgs) -> Vec<String> {
+        let mut seen = HashSet::new();
+        self.thunderstore_mods()
+            .filter(|(ts_mod, _)| is_admin(args, ts_mod.ident.full_name()))
+            .filter(|(ts_mod, _)| seen.insert(ts_mod.ident.full_name().to_lowercase()))
+            .map(|(ts_mod, _)| ts_mod.ident.to_string())
+            .collect()
     }
 
     pub fn export_pack(
@@ -215,6 +234,13 @@ impl Profile {
             .ok_or_eyre("manifest isn't an object")?;
         if !optional.is_empty() {
             object.insert("optional_dependencies".to_owned(), optional.into());
+        }
+        let admin = self.admin_to_pack(args);
+        if !admin.is_empty() {
+            object.insert(
+                crate::profile::admin::MANIFEST_KEY.to_owned(),
+                admin.into(),
+            );
         }
         if let Some(server) = server_entry(&args.server) {
             object.insert("server".to_owned(), server);
@@ -279,6 +305,12 @@ impl Profile {
 
 /// The entries of `optional` that name a packed mod, as `Owner-Name` in the
 /// packed mod's own spelling. Mods no longer in the pack are left out.
+fn is_admin(args: &ModpackArgs, full_name: &str) -> bool {
+    args.admin_mods
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(full_name))
+}
+
 fn optional_in(optional: &[String], deps: &[crate::thunderstore::VersionIdent]) -> Vec<String> {
     deps.iter()
         .map(|dep| dep.full_name())

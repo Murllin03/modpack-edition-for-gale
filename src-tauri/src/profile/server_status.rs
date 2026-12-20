@@ -305,12 +305,40 @@ pub struct ExtraMod {
 /// enabled mods the pack doesn't include.
 #[command]
 pub fn check_server_compat(args: CompatArgs, app: AppHandle) -> Result<Compat> {
-    let data_dir = app.lock_prefs().data_dir.to_path_buf();
+    let (data_dir, cache_dir) = {
+        let prefs = app.lock_prefs();
+        (prefs.data_dir.to_path_buf(), prefs.cache_dir())
+    };
     let manager = app.lock_manager();
     let thunderstore = app.lock_thunderstore();
     let profile = manager.active_profile();
 
-    Ok(profile.server_compat(&args, &thunderstore, &data_dir))
+    let mut compat = profile.server_compat(&args, &thunderstore, &data_dir);
+
+    // Modpack Edition: the pack's admin mods (and what they need) are
+    // expected in an admin's profile, so they aren't extras
+    if let Some((ts_mod, _)) = profile
+        .thunderstore_mods()
+        .find(|(ts_mod, _)| ts_mod.ident.full_name().eq_ignore_ascii_case(args.modpack.trim()))
+        && let Ok(pack) = ts_mod.id.borrow(&thunderstore)
+    {
+        let mut admin: HashSet<String> = HashSet::new();
+        for admin_mod in profile.admin_mods(pack, &thunderstore, &cache_dir) {
+            admin.insert(super::admin::entry_name(&admin_mod.entry));
+            if let Some(installed) = admin_mod.installed {
+                admin.extend(
+                    installed
+                        .dependencies(&thunderstore)
+                        .map(|dep| dep.ident().full_name().to_lowercase()),
+                );
+            }
+        }
+        compat
+            .extra_mods
+            .retain(|extra| !admin.contains(&extra.full_name.to_lowercase()));
+    }
+
+    Ok(compat)
 }
 
 fn lower_set(names: &[String]) -> HashSet<String> {

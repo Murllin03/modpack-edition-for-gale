@@ -33,6 +33,7 @@ pub mod sync;
 pub mod update;
 
 mod actions;
+pub mod admin;
 pub mod optional;
 pub mod server_status;
 pub mod pack_server;

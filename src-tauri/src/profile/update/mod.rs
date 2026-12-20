@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::install::{InstallOptions, ModInstall};
 use crate::{
     profile::{
-        Profile, Result,
+        Profile, ProfileMod, Result,
         install::{InstallResultExt, queue::InstallQueueLock},
     },
     state::ManagerExt,
@@ -158,9 +158,38 @@ fn dropped_mods(installs: &[ModInstall], profile_id: i64, app: &AppHandle) -> Re
     let thunderstore = app.lock_thunderstore();
     let (_, profile) = manager.profile_by_id(profile_id)?;
 
+    // Modpack Edition: a mod the pack moved to its admin list isn't dropped;
+    // known here if either version's manifest is saved (the new version's
+    // is checked again once it's downloaded, see `keep_admin_mods`)
+    let mut admin = HashSet::new();
+    for install in installs {
+        let Ok(new) = install.mod_id().borrow(&thunderstore) else {
+            continue;
+        };
+        if !new.package.is_modpack() {
+            continue;
+        }
+        admin.extend(
+            super::admin::listed(new.ident(), &cache_dir, None)
+                .iter()
+                .map(|entry| super::admin::entry_name(entry)),
+        );
+        if let Some((installed, _)) = profile
+            .get_mod_ok(new.package.uuid)
+            .and_then(ProfileMod::as_thunderstore)
+        {
+            admin.extend(
+                super::admin::listed(&installed.ident, &cache_dir, Some(&profile.path))
+                    .iter()
+                    .map(|entry| super::admin::entry_name(entry)),
+            );
+        }
+    }
+
     Ok(profile
         .modpack_dropped(installs, &cache_dir, &thunderstore)?
         .into_iter()
+        .filter(|profile_mod| !admin.contains(&profile_mod.full_name().to_lowercase()))
         .map(|profile_mod| {
             let ident = profile_mod.ident();
             DroppedMod {
@@ -303,10 +332,86 @@ async fn install_updates(
         install_now_required(profile_id, &pack_targets, &left_out, &data_dir, app).await?;
     }
 
+    let remove = sync_admin_mods(profile_id, &pack_targets, remove, app).await?;
+
     if !remove.is_empty() {
         remove_dropped(profile_id, pack_targets, remove, app)?;
         pending::clear(&data_dir, profile_id);
     }
+
+    Ok(())
+}
+
+/// Modpack Edition: once a modpack change has finished, the new versions'
+/// admin lists are known (see [`super::admin`]). Leaves the mods they list out
+/// of `remove` (a pack moving a mod to its admin list doesn't drop it), and
+/// moves the admin mods the profile has to the versions listed.
+async fn sync_admin_mods(
+    profile_id: i64,
+    pack_targets: &[(Uuid, Uuid)],
+    mut remove: Vec<Uuid>,
+    app: &AppHandle,
+) -> Result<Vec<Uuid>> {
+    if pack_targets.is_empty() {
+        return Ok(remove);
+    }
+
+    let cache_dir = app.lock_prefs().cache_dir();
+    let installs = {
+        let manager = app.lock_manager();
+        let thunderstore = app.lock_thunderstore();
+        let (_, profile) = manager.profile_by_id(profile_id)?;
+
+        let mut installs = Vec::new();
+        for (pack_uuid, version_uuid) in pack_targets {
+            let Some((ts_mod, _)) = profile
+                .get_mod_ok(*pack_uuid)
+                .and_then(ProfileMod::as_thunderstore)
+            else {
+                continue;
+            };
+            if ts_mod.id.version_uuid != *version_uuid {
+                continue; // the change didn't go through
+            }
+            let Ok(pack) = ts_mod.id.borrow(&thunderstore) else {
+                continue;
+            };
+
+            for admin in profile.admin_mods(pack, &thunderstore, &cache_dir) {
+                if let Some(installed) = admin.installed {
+                    if remove.contains(&installed.uuid()) {
+                        info!(admin_mod = %admin.entry, pack = %pack.ident(), "keeping admin mod the pack no longer includes");
+                        remove.retain(|uuid| *uuid != installed.uuid());
+                    }
+                    if admin.needs_install()
+                        && let Some(target) = admin.target
+                    {
+                        info!(from = %installed.ident(), to = %target.ident(), "moving admin mod to the pack's version");
+                        installs.push(ModInstall::new(target).as_pinned());
+                    }
+                }
+            }
+        }
+        installs
+    };
+
+    if !installs.is_empty() {
+        install_pinned(installs, profile_id, app).await?;
+    }
+
+    Ok(remove)
+}
+
+/// Installs mods at exactly the given versions, replacing installed ones.
+pub(crate) async fn install_pinned(
+    installs: Vec<ModInstall>,
+    profile_id: i64,
+    app: &AppHandle,
+) -> Result<()> {
+    app.install_queue()
+        .install_with_deps(installs, profile_id, update_options(), true, app)?
+        .await
+        .ignore_cancel()?;
 
     Ok(())
 }

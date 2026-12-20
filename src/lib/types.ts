@@ -253,6 +253,18 @@ export type ModpackArgs = {
 	server: PackServerArgs;
 	/** Modpack Edition: other files written at the top of the zip (paths on disk). */
 	rootFiles: string[];
+	/** Modpack Edition: `Owner-Name` of mods only the pack's admins need. */
+	adminMods?: string[];
+};
+
+/** Modpack Edition: one of a modpack's admin-only mods. */
+export type AdminMod = {
+	entry: string;
+	name: string;
+	version: string | null;
+	installedVersion: string | null;
+	found: boolean;
+	needsInstall: boolean;
 };
 
 /** Modpack Edition: what the export page can take from an installed modpack. */
@@ -268,6 +280,7 @@ export type InstalledPack = {
 	changelog: string;
 	iconPath: string | null;
 	optionalMods: string[];
+	adminMods: string[];
 	server: PackServerArgs;
 	rootFiles: string[];
 	/** Of rootFiles, the ones the pack's Hexium page lists in its FAQ tab. */
@@ -457,6 +470,10 @@ export type ProfileQuery = {
 	updates: AvailableUpdate[];
 	/** Modpack Edition: optional modpack mods that aren't installed. */
 	optionalAvailable?: OptionalMod[];
+	/** Modpack Edition: mods the packs' servers accept that aren't installed. */
+	approvedAvailable?: OptionalMod[];
+	/** Modpack Edition: accepted entries not found on Thunderstore or Hexium. */
+	approvedMissing?: string[];
 	/** Modpack Edition: installed modpacks (uuids) in priority order: where
 	 * several include a mod, the first one's version is used. */
 	modpackOrder?: string[];

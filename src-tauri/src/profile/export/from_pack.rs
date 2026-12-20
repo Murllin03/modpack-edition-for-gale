@@ -39,6 +39,8 @@ pub struct InstalledPack {
     pub changelog: String,
     pub icon_path: Option<PathBuf>,
     pub optional_mods: Vec<String>,
+    /// `Owner-Name` of the mods its manifest lists as admin only.
+    pub admin_mods: Vec<String>,
     pub server: ServerArgs,
     /// The pack's other top-level files (not the manifest, README, CHANGELOG
     /// or icon), which an export has to include again.
@@ -103,6 +105,8 @@ struct Manifest {
     website_url: String,
     #[serde(default)]
     optional_dependencies: Vec<String>,
+    #[serde(default)]
+    admin_mods: Vec<String>,
     #[serde(default)]
     server: Option<ManifestServer>,
 }
@@ -238,6 +242,18 @@ fn read_pack(profile_dir: &Path, ident: &VersionIdent) -> eyre::Result<Installed
         changelog,
         icon_path,
         optional_mods: manifest.optional_dependencies,
+        admin_mods: manifest
+            .admin_mods
+            .iter()
+            .map(|entry| {
+                let entry = entry.trim();
+                match entry.rsplit_once('-') {
+                    Some((rest, version)) if semver::Version::parse(version).is_ok() => rest,
+                    _ => entry,
+                }
+                .to_owned()
+            })
+            .collect(),
         server: ServerArgs {
             name: server.name,
             address: server.address,

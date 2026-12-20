@@ -126,6 +126,79 @@ fn server_info(key: &str, data_dir: &Path) -> Option<ServerInfo> {
     })
 }
 
+/// The server details a pack version carries: its own, else (for a pack
+/// inside it) a nested pack's.
+fn pack_server_info(
+    pack: crate::thunderstore::BorrowedMod<'_>,
+    thunderstore: &crate::thunderstore::Thunderstore,
+    data_dir: &Path,
+) -> Option<ServerInfo> {
+    server_info(&pack.version.ident.to_string(), data_dir).or_else(|| {
+        super::Profile::modpack_pins(pack, thunderstore)
+            .into_iter()
+            .filter(|pin| pin.package.is_modpack())
+            .find_map(|pin| server_info(&pin.ident().to_string(), data_dir))
+    })
+}
+
+impl super::Profile {
+    /// Modpack Edition: the mods the installed packs' servers accept
+    /// (`allowed_client_mods`) that the profile doesn't have, for the mod
+    /// list to offer: at the version an entry names, else the newest. Each
+    /// comes with its pack's name. Entries that can't be found are returned
+    /// apart, as written.
+    pub fn approved_available<'a>(
+        &self,
+        thunderstore: &'a crate::thunderstore::Thunderstore,
+        data_dir: &Path,
+    ) -> (Vec<(crate::thunderstore::BorrowedMod<'a>, String)>, Vec<String>) {
+        use crate::thunderstore::{BorrowedMod, FromBackend};
+
+        // the packs' own optional mods are offered as those
+        let mut seen: std::collections::HashSet<String> = self
+            .optional_available(thunderstore, data_dir)
+            .iter()
+            .map(|(pin, _)| pin.package.full_name().to_lowercase())
+            .collect();
+        let mut available = Vec::new();
+        let mut missing = Vec::new();
+
+        for pack in self.top_packs(thunderstore) {
+            let Some(info) = pack_server_info(pack, thunderstore, data_dir) else {
+                continue;
+            };
+            let from = FromBackend::Prefer(pack.package.backend);
+
+            for entry in &info.allowed_client_mods {
+                let name = super::admin::entry_name(entry);
+                if self.mod_by_name(&name).is_some() || !seen.insert(name) {
+                    continue;
+                }
+
+                let found = match entry.trim().parse::<VersionIdent>() {
+                    Ok(ident) if semver::Version::parse(ident.version()).is_ok() => {
+                        thunderstore.find_ident(&ident, from).ok()
+                    }
+                    _ => thunderstore
+                        .find_package(entry.trim(), from)
+                        .ok()
+                        .map(BorrowedMod::latest),
+                };
+
+                match found {
+                    Some(found) if !found.package.is_modpack() => {
+                        available.push((found, pack.package.name().replace('_', " ")))
+                    }
+                    Some(_) => (),
+                    None => missing.push(entry.trim().to_owned()),
+                }
+            }
+        }
+
+        (available, missing)
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackServer {
