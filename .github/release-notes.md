@@ -1,4 +1,2 @@
-- **Admin-only mods.** On the export page, tick **Admin** for mods only the server's admins need (e.g. Server devcommands, Upgrade World, World Edit Commands). They're left out of the pack and listed in the manifest under `admin_mods` with their versions.
-- **Install admin mods.** Right-click a modpack → **Install admin mods** installs the listed admin mods at the pack's versions. Updates of the pack keep them and move them to the new listed versions.
-- **Approved by the server.** The Optional mods panel now lists mods the server allows (`allowed_client_mods`) that you don't have yet, with **Add** and **Add all**.
-- The server compatibility check no longer counts a pack's admin mods as extra mods.
+- **Copy a mod to another profile.** Right-click an installed mod → **Copy to** and pick a profile. It gets the same version, plus any dependencies that profile is missing, at the versions you use. Mods imported from a file can be copied too. If the profile already has another version, the app asks before replacing it. Configs aren't copied.
+- **Keeps the logs of your last 10 sessions.** Games overwrite their log on every start, so the previous session's logs are now saved to the profile's `log-history` folder each time you launch. Open it with **File → Open profile folder**. Saved logs are left out of profile exports and server uploads.
