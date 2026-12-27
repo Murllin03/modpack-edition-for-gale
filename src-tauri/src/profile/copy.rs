@@ -1,16 +1,18 @@
 //! Modpack Edition: copying a mod from the active profile to another one.
 //!
 //! A downloaded mod is installed in the other profile at the same version,
-//! with the dependencies it's missing there. A local mod (imported from a
+//! with the dependencies it's missing there, at the versions the active
+//! profile has. A local mod (imported from a
 //! file) can't be downloaded again, so its files are copied. The mod's config
 //! isn't copied, and the other profile's stays as it is.
 
 use std::{
+    collections::{HashSet, VecDeque},
     fs,
     path::{Path, PathBuf},
 };
 
-use eyre::{Context, OptionExt, Result, ensure};
+use eyre::{Context, Result, ensure};
 use serde::Serialize;
 use tauri::{AppHandle, command};
 use tracing::info;
@@ -22,7 +24,11 @@ use super::{
     install::{InstallOptions, InstallResultExt, ModInstall},
     server,
 };
-use crate::{state::ManagerExt, util};
+use crate::{
+    state::ManagerExt,
+    thunderstore::{Backend, BorrowedMod, FromBackend, Thunderstore, VersionIdent},
+    util,
+};
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase", tag = "type")]
@@ -52,7 +58,7 @@ pub async fn copy_mod_to_profile(
 ) -> util::cmd::Result<CopyResult> {
     server::ensure_profile_unlocked(&app, target_id)?;
 
-    let profile_mod = {
+    let (source_id, profile_mod) = {
         let manager = app.lock_manager();
         let source = manager.active_profile();
         let (_, target) = manager.profile_by_id(target_id)?;
@@ -78,16 +84,16 @@ pub async fn copy_mod_to_profile(
         }
 
         info!(name = %profile_mod.full_name(), from = %source.name, to = %target.name, "copying mod");
-        profile_mod
+        (source.id, profile_mod)
     };
 
     let ProfileMod { enabled, kind, .. } = profile_mod;
     let result = match kind {
         ProfileModKind::Thunderstore(ts_mod) => {
-            copy_thunderstore(ts_mod, enabled, target_id, &app).await?
+            copy_thunderstore(ts_mod, source_id, enabled, target_id, &app).await?
         }
         ProfileModKind::Local(local_mod) => {
-            copy_local(*local_mod, enabled, target_id, &app).await?
+            copy_local(*local_mod, source_id, enabled, target_id, &app).await?
         }
     };
 
@@ -123,8 +129,56 @@ impl Profile {
     }
 }
 
+/// The dependencies `target` is missing, parents first. Each is at the version
+/// `source` has, since that's the one the copied mod is used with, unless it's
+/// older than required.
+fn missing_deps<'a>(
+    dependencies: impl IntoIterator<Item = (&'a VersionIdent, Backend)>,
+    source: &Profile,
+    target: &Profile,
+    thunderstore: &'a Thunderstore,
+) -> Vec<BorrowedMod<'a>> {
+    let mut queue: VecDeque<_> = dependencies.into_iter().collect();
+    let mut visited: HashSet<&str> = queue.iter().map(|(ident, _)| ident.full_name()).collect();
+    let mut missing = Vec::new();
+
+    while let Some((ident, backend)) = queue.pop_front() {
+        let required = thunderstore
+            .find_ident(ident, FromBackend::Prefer(backend))
+            .ok();
+        let used = source
+            .mod_by_name(ident.full_name())
+            .and_then(ProfileMod::as_thunderstore)
+            .and_then(|(ts_mod, _)| ts_mod.id.borrow(thunderstore).ok());
+
+        let dep = match (used, required) {
+            (Some(used), Some(required))
+                if used.version.parsed_version() < required.version.parsed_version() =>
+            {
+                required
+            }
+            (Some(used), _) => used,
+            (None, Some(required)) => required,
+            (None, None) => continue,
+        };
+
+        for (ident, backend) in dep.dependencies() {
+            if visited.insert(ident.full_name()) {
+                queue.push_back((ident, backend));
+            }
+        }
+
+        if target.mod_by_name(ident.full_name()).is_none() {
+            missing.push(dep);
+        }
+    }
+
+    missing
+}
+
 async fn copy_thunderstore(
     ts_mod: ThunderstoreMod,
+    source_id: i64,
     enabled: bool,
     target_id: i64,
     app: &AppHandle,
@@ -136,9 +190,11 @@ async fn copy_thunderstore(
     let (installs, pins, existing) = {
         let manager = app.lock_manager();
         let thunderstore = app.lock_thunderstore();
+        let (_, source) = manager.profile_by_id(source_id)?;
         let (_, target) = manager.profile_by_id(target_id)?;
 
-        let mut install = ModInstall::try_from_id(ts_mod.id, &thunderstore)?.with_state(enabled);
+        let borrowed = ts_mod.id.borrow(&thunderstore)?;
+        let mut install = ModInstall::new(borrowed).with_state(enabled);
 
         // keep the place of the copy it replaces
         let existing = target
@@ -152,6 +208,13 @@ async fn copy_thunderstore(
 
         // copying a modpack brings its mods at the versions it pins
         let mut installs = vec![install];
+        if !borrowed.package.is_modpack() {
+            installs.extend(
+                missing_deps(borrowed.dependencies(), source, target, &thunderstore)
+                    .into_iter()
+                    .map(ModInstall::from),
+            );
+        }
         let pins = target.add_modpack_pins(&mut installs, &thunderstore, &data_dir)?;
 
         (installs, pins, existing.map(|(uuid, _)| uuid))
@@ -205,6 +268,7 @@ async fn copy_thunderstore(
 
 async fn copy_local(
     local_mod: LocalMod,
+    source_id: i64,
     enabled: bool,
     target_id: i64,
     app: &AppHandle,
@@ -219,13 +283,7 @@ async fn copy_local(
         let manager = app.lock_manager();
         let thunderstore = app.lock_thunderstore();
         let (_, target) = manager.profile_by_id(target_id)?;
-        // the profile could have been switched since, so look the mod up again
-        let source = manager
-            .active_game()
-            .profiles
-            .iter()
-            .find(|profile| profile.has_mod(local_mod.uuid) && profile.id != target_id)
-            .ok_or_eyre("mod not found in profile")?;
+        let (_, source) = manager.profile_by_id(source_id)?;
 
         stage_files(source, &local_mod.name, enabled, staged.path())?;
 
@@ -235,10 +293,11 @@ async fn copy_local(
             .unwrap_or_default()
             .iter()
             .map(|ident| (ident, profile_mod.backend()));
-        let mut missing: Vec<ModInstall> = target
-            .missing_deps(dependencies, &thunderstore)
-            .map(ModInstall::from)
-            .collect();
+        let mut missing: Vec<ModInstall> =
+            missing_deps(dependencies, source, target, &thunderstore)
+                .into_iter()
+                .map(ModInstall::from)
+                .collect();
         missing.reverse(); // dependencies of dependencies first
 
         (source.path.clone(), missing)

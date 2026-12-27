@@ -16,6 +16,7 @@
 		ProfileInfo
 	} from '$lib/types';
 	import {
+		formatModName,
 		isNonReleaseVersion,
 		mapModContextItem,
 		resolveModContextItems,
@@ -299,7 +300,7 @@
 	}
 
 	async function copyToProfile(mod: ProfileMod, target: ProfileInfo) {
-		const name = mod.data.name;
+		const name = formatModName(mod.data.name);
 		let result = await api.profile.copyMod(mod.data.uuid, target.id, false);
 
 		if (result.type === 'exists') {
