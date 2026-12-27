@@ -370,7 +370,7 @@ where
 
     static EXCLUDE_SET: LazyLock<GlobSet> = LazyLock::new(|| {
         GlobSetBuilder::new()
-            .add(Glob::new("{dotnet,_state,snapshots,MelonLoader}/*").unwrap())
+            .add(Glob::new("{dotnet,_state,snapshots,log-history,MelonLoader}/*").unwrap())
             .add(Glob::new("GDWeave/{GDWeave.log,core/*,mods/*}").unwrap())
             .add(Glob::new("mods.yml").unwrap())
             .add(
@@ -401,4 +401,21 @@ pub(super) fn list_files(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
                 .expect("path should be child of root")
                 .to_path_buf()
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_logs_are_not_exported() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = dir.path().join("log-history/2026-12-27_12-00-00");
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::write(session.join("mod_log.txt"), "log").unwrap();
+        std::fs::write(dir.path().join("notes.txt"), "notes").unwrap();
+
+        let found: Vec<_> = find_config(dir.path(), &["BepInEx/config"]).collect();
+        assert_eq!(found, vec![PathBuf::from("notes.txt")]);
+    }
 }

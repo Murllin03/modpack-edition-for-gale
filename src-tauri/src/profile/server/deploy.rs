@@ -835,7 +835,7 @@ fn is_excluded(entry: &DirEntry, profile_dir: &Path, filter: &ServerFileFilter<'
     if entry.depth() == 1
         && matches!(
             entry.file_name().to_str(),
-            Some("profile.json" | "mods.yml" | "snapshots" | "_state")
+            Some("profile.json" | "mods.yml" | "snapshots" | "log-history" | "_state")
         )
     {
         return true;
@@ -1242,6 +1242,9 @@ mod tests {
         fs::write(bepinex.join("cache/generated.dat"), b"cache").unwrap();
         fs::write(bepinex.join("DumpedAssemblies/Game.dll"), b"dump").unwrap();
         fs::write(bepinex.join("LogOutput.log"), b"log").unwrap();
+        let session = directory.path().join("log-history/2026-12-27_12-00-00");
+        fs::create_dir_all(&session).unwrap();
+        fs::write(session.join("Player.log"), b"log").unwrap();
         fs::write(plugin.join("README.md"), b"readme").unwrap();
         fs::write(plugin.join("icon.png"), b"icon").unwrap();
         fs::write(plugin.join("manifest.json"), b"manifest").unwrap();

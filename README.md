@@ -17,6 +17,7 @@ An **unofficial** edition of [Gale](https://github.com/Kesomannen/gale) by Kesom
 - **Ordinary updates bring their dependencies along.** Updating any mod also upgrades dependencies you have at an older version than it needs. It never downgrades them.
 - **Copy a mod to another profile.** Right-click an installed mod → **Copy to** and pick a profile. It gets the same version plus any dependencies that profile is missing; mods imported from a file are copied too. If the profile has another version, the app asks before replacing it. Configs aren't copied.
 - "Update all" is unchanged: it updates every mod to its newest version, which can put you ahead of a modpack. Use the modpack's own update (or Resync) when you play on a modpack server.
+- **Keeps the logs of the last 10 sessions.** Games overwrite their log on every start, so before launching, the previous session's log (and on Windows, Unity's `Player.log`) is copied to the profile's `log-history` folder. Open it with *File → Open profile folder*.
 - **Installs next to official Gale** as its own app, with its own profiles. Official Gale is left untouched, and you can keep using both.
 
 ### For pack authors

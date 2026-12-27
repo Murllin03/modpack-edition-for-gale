@@ -27,6 +27,7 @@ use crate::{
 pub mod custom_args;
 #[cfg(target_os = "linux")]
 mod linux;
+mod log_history;
 mod mod_loader;
 pub mod platform;
 
@@ -90,6 +91,8 @@ impl ManagedGame {
         if let Some(args) = args {
             command.args(args.split_whitespace());
         }
+
+        self.save_log_history(&game_dir);
 
         info!(game = %self.game.slug, ?command, "launching");
 
