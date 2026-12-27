@@ -23,6 +23,20 @@ class ProfilesState {
 
 	activeInstallAndConfigLocked = $derived(this.activeLocked && !this.active?.sync?.preserveExtras);
 
+	// Modpack Edition: the other profiles mods can be added to. Leaves out ones a
+	// server is using, and synced ones that someone else decides the mods of.
+	copyTargets: ProfileInfo[] = $derived(
+		this.list.filter(
+			(profile) =>
+				profile.id !== this.activeId &&
+				!profile.missing &&
+				!server.isProfileLocked(profile.id) &&
+				(profile.sync === null ||
+					profile.sync.preserveExtras ||
+					profile.sync.owner.discordId === auth.user?.discordId)
+		)
+	);
+
 	update = async (info: ManagedGameInfo) => {
 		this.list = info.profiles;
 		this.activeId = info.activeId;

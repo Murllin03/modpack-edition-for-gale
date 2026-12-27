@@ -187,6 +187,7 @@ pub fn run() {
             profile::update::commands::resync_modpack,
             profile::admin::get_admin_mods,
             profile::admin::install_admin_mods,
+            profile::copy::copy_mod_to_profile,
             profile::update::commands::modpack_dropped_by_version_change,
             profile::update::commands::modpack_dropped_by_update,
             profile::update::commands::update_mods,

@@ -571,6 +571,12 @@ export type GamePrefs = {
 
 export type Platform = 'steam' | 'epicGames' | 'oculus' | 'origin' | 'xboxStore';
 
+/** Modpack Edition: the outcome of copying a mod to another profile. */
+export type CopyModResult =
+	| { type: 'done' }
+	| { type: 'cancelled' }
+	| { type: 'exists'; version: string | null; same: boolean };
+
 export type ContextItem = {
 	label: string;
 	icon?: string;

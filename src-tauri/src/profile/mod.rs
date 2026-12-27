@@ -24,6 +24,7 @@ use crate::{
 };
 
 pub mod commands;
+pub mod copy;
 pub mod export;
 pub mod import;
 pub mod install;

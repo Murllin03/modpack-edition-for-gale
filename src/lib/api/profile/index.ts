@@ -8,7 +8,8 @@ import type {
 	QueryModsArgs,
 	ModId,
 	MarkdownType,
-	Dependant
+	Dependant,
+	CopyModResult
 } from '$lib/types';
 
 export * as export from './export';
@@ -34,6 +35,8 @@ export const rename = (name: string) => invoke('rename_profile', { name });
 export const duplicate = (name: string) => invoke('duplicate_profile', { name });
 export const removeMod = (uuid: string) => invoke<ModActionResponse>('remove_mod', { uuid });
 export const toggleMod = (uuid: string) => invoke<ModActionResponse>('toggle_mod', { uuid });
+export const copyMod = (uuid: string, targetId: number, replace: boolean) =>
+	invoke<CopyModResult>('copy_mod_to_profile', { uuid, targetId, replace });
 export const forceRemoveMods = (uuids: string[]) => invoke('force_remove_mods', { uuids });
 export const forceToggleMods = (uuids: string[]) => invoke('force_toggle_mods', { uuids });
 export const setAllModsState = (enable: boolean) =>

@@ -12,7 +12,8 @@
 		Backend,
 		ProfileMod,
 		ModId,
-		OptionalMod
+		OptionalMod,
+		ProfileInfo
 	} from '$lib/types';
 	import {
 		isNonReleaseVersion,
@@ -26,6 +27,7 @@
 	import ProfileModListItem from '$lib/components/mod-list/ProfileModListItem.svelte';
 	import UpdateAllBanner from '$lib/components/mod-list/UpdateAllBanner.svelte';
 	import { emit } from '@tauri-apps/api/event';
+	import { confirm } from '@tauri-apps/plugin-dialog';
 	import ProfileLockedBanner from '$lib/components/mod-list/ProfileLockedBanner.svelte';
 	import { defaultContextItems } from '$lib/context';
 	import ModDetails from '$lib/components/mod-list/ModDetails.svelte';
@@ -94,6 +96,17 @@
 					}
 				];
 			}
+		},
+		{
+			label: 'Copy to',
+			icon: 'mdi:content-copy',
+			onclick: () => {},
+			showFor: () => profiles.copyTargets.length > 0,
+			children: () =>
+				profiles.copyTargets.map((profile) => ({
+					label: profile.name,
+					onclick: (mod) => copyToProfile(mod, profile)
+				}))
 		},
 		{
 			label: 'Resync with modpack',
@@ -283,6 +296,31 @@
 
 	function isModpack(mod: ProfileMod) {
 		return mod.data.categories?.some((c) => c === 'Modpacks' || c === 'Modpack') ?? false;
+	}
+
+	async function copyToProfile(mod: ProfileMod, target: ProfileInfo) {
+		const name = mod.data.name;
+		let result = await api.profile.copyMod(mod.data.uuid, target.id, false);
+
+		if (result.type === 'exists') {
+			if (result.same) {
+				pushInfoToast({ message: `${target.name} already has ${name} ${result.version}.` });
+				return;
+			}
+
+			const theirs = result.version ? ` (version ${result.version})` : '';
+			const ours = mod.data.version ? ` with version ${mod.data.version}` : '';
+			const confirmed = await confirm(
+				`${target.name} already has ${name}${theirs}. Replace it${ours}?`
+			);
+			if (!confirmed) return;
+
+			result = await api.profile.copyMod(mod.data.uuid, target.id, true);
+		}
+
+		if (result.type === 'done') {
+			pushInfoToast({ message: `Copied ${name} to ${target.name}.` });
+		}
 	}
 
 	async function resyncModpack(mod: ProfileMod) {
